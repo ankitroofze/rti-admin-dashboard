@@ -201,7 +201,7 @@ const SideBar = ({ onMobileNavigate = () => {} }) => {
   }, [location.pathname]);
 
   return (
-    <div className="deznav">
+    <nav className="deznav rti-admin-navigation" aria-label="Admin navigation">
       <div className="deznav-scroll">
         <ul className="metismenu" id="menu">
           {MenuList.map((data, index) => {
@@ -351,7 +351,7 @@ const SideBar = ({ onMobileNavigate = () => {} }) => {
         </div>,
         document.body
       )}
-    </div>
+    </nav>
   );
 };
 

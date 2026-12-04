@@ -1390,6 +1390,24 @@ const resolveLocationValue = (value, key) => {
   return value ?? "";
 };
 
+const getUserImageValue = (value) => {
+  if (typeof value === "string") return value.trim();
+  if (value && typeof value === "object") {
+    return value.url || value.path || value.src || value.image_url || value.imageUrl || value.file_url || value.fileUrl || "";
+  }
+  return "";
+};
+
+const resolveUserImageUrl = (value) => {
+  const image = getUserImageValue(value);
+  if (!image || /^(data:|blob:|https?:\/\/|\/\/)/i.test(image)) return image;
+
+  const apiOrigin = import.meta.env.DEV
+    ? new URL(import.meta.env.VITE_API_PROXY_TARGET || "https://rtiapi.roofze.in").origin
+    : new URL(apiClient.defaults.baseURL).origin;
+  return new URL(image.replace(/\\/g, "/").replace(/^\/+/, ""), `${apiOrigin}/`).href;
+};
+
 const isDeletedRow = (row = {}) => {
   if (row.deleted_at || row.deletedAt || row.trashed) return true;
   if (row.is_deleted === undefined || row.is_deleted === null || row.is_deleted === "") return false;
@@ -1406,7 +1424,29 @@ const isStaticDummyRow = (row = {}) => {
 };
 
 const normalizeUserRow = (row = {}, index = 0) => {
-  const image = row.image || row.profile_image || row.profileImage || row.avatar || row.photo || profile;
+  const image = resolveUserImageUrl(
+    [
+      row.profile_image_url,
+      row.profileImageUrl,
+      row.profile_image,
+      row.profileImage,
+      row.profile_photo_url,
+      row.profilePhotoUrl,
+      row.profile_photo,
+      row.profilePhoto,
+      row.profile_pic,
+      row.profilePic,
+      row.image_url,
+      row.imageUrl,
+      row.user_image,
+      row.userImage,
+      row.avatar_url,
+      row.avatar,
+      row.photo,
+      row.picture,
+      row.image,
+    ].map(getUserImageValue).find(Boolean)
+  );
   const rawName = row.name || row.full_name || row.fullName || row.username || row.title || "User";
   const firstname = row.firstname || row.first_name || row.firstName || rawName;
   const lastname = row.lastname || row.last_name || row.lastName || "";
@@ -2050,9 +2090,37 @@ const ActionButtons = ({ slug, actions, row, onDelete, onStatus }) => (
   </div>
 );
 
+const UserAvatar = ({ src, name, className = "" }) => {
+  const [failedSource, setFailedSource] = useState("");
+  const initials = String(name || "User")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase() || "U";
+  const hasImage = Boolean(src) && src !== profile && failedSource !== src;
+
+  return (
+    <span className={`rti-user-avatar ${className}`} aria-label={name ? `${name} profile image` : "User profile image"}>
+      {hasImage ? (
+        <img src={src} alt={name || "User profile"} onError={() => setFailedSource(src)} />
+      ) : (
+        <span aria-hidden="true">{initials}</span>
+      )}
+    </span>
+  );
+};
+
 const CellValue = ({ field, row, slug, onImage }) => {
   if (field === "profileImage") {
-    return <button type="button" className="rti-image-button" onClick={() => onImage(row.image || row.profile_image || profile)}><img src={row.image || row.profile_image || profile} alt={row.name} className="rounded-circle" width="38" height="38" /></button>;
+    const image = row.image || resolveUserImageUrl(row.profile_image);
+    return (
+      <button type="button" className="rti-image-button" onClick={() => image && onImage(image)} disabled={!image}>
+        <UserAvatar src={image} name={row.name} />
+      </button>
+    );
   }
   if (field === "imageThumb") {
     return <button type="button" className="rti-image-button" onClick={() => onImage(row.image || row.profile_image || profile)}><img src={row.image || row.profile_image || profile} alt={row.product} className="rounded" width="44" height="34" /></button>;
@@ -2226,6 +2294,7 @@ export const ModuleList = ({ slug }) => {
   const config = getConfig(slug);
   const navigate = useNavigate();
   const [moduleRows, setModuleRows] = useState(() => getRows(slug));
+  const [userPhotos, setUserPhotos] = useState({});
   const [filters, setFilters] = useState({
     search: "",
     profileId: "",
@@ -2290,7 +2359,10 @@ export const ModuleList = ({ slug }) => {
     loadUsersFromApi(slug)
       .then(({ rows: apiRows, stats }) => {
         if (!active) return;
-        const combinedRows = mergeRowsByKey(getRows(dataSlug(slug)), apiRows);
+        const storedRows = getRows(dataSlug(slug));
+        const combinedRows = slug === "user-profile"
+          ? mergeRowsByKey(apiRows, storedRows)
+          : mergeRowsByKey(storedRows, apiRows);
         if (combinedRows.length) {
           setModuleRows(combinedRows);
           saveStoredRows(dataSlug(slug), combinedRows);
@@ -2374,7 +2446,38 @@ export const ModuleList = ({ slug }) => {
   const clampedPage = Math.min(Math.max(page, 1), totalPages);
   const windowStart = Math.max(1, Math.min(clampedPage, totalPages - pageWindowSize + 1));
   const paginationPages = Array.from({ length: Math.min(pageWindowSize, totalPages - windowStart + 1) }, (_, index) => windowStart + index);
-  const rows = filteredRows.slice((clampedPage - 1) * 10, clampedPage * 10);
+  const pageRows = useMemo(
+    () => filteredRows.slice((clampedPage - 1) * 10, clampedPage * 10),
+    [filteredRows, clampedPage]
+  );
+
+  useEffect(() => {
+    if (slug !== "user-profile" || isLoading) return;
+    const controller = new AbortController();
+
+    for (const row of pageRows) {
+      if (!row.id || (row.image && row.image !== profile)) continue;
+      apiClient.get(endpoint(API.USERS_SHOW, row), {
+        headers: apiHeaders(),
+        signal: controller.signal,
+        timeout: 12000,
+      }).then(({ data }) => {
+        if (controller.signal.aborted) return;
+        const user = data?.user || data?.data?.user || data?.data || data;
+        const image = normalizeUserRow(user || {}).image;
+        if (image) setUserPhotos((current) => ({ ...current, [row.id]: image }));
+      }).catch(() => {
+        // Keep the initials when a profile photo cannot be fetched.
+      });
+    }
+
+    return () => controller.abort();
+  }, [slug, isLoading, pageRows]);
+
+  const rows = slug === "user-profile" ? pageRows.map((row) => {
+    const image = userPhotos[row.id];
+    return image && (!row.image || row.image === profile) ? { ...row, image } : row;
+  }) : pageRows;
   const onFilterChange = (name, value) => {
     setFilters((current) => ({ ...current, [name]: value }));
     setPage(1);
@@ -2433,7 +2536,7 @@ export const ModuleList = ({ slug }) => {
       <AppToast show={Boolean(toast)} message={toast} onClose={() => setToast("")} />
       {config.stats && <DashboardCards stats={liveStats} selected={cardFilter} onSelect={setCardFilter} />}
       <div className="col-12">
-        <div className="card rti-module-table-card">
+        <div className={`card rti-module-table-card ${slug === "user-profile" ? "rti-user-profile-list" : ""}`}>
           <div className="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
             <h4 className="card-title mb-0 rti-table-title-tab">{config.title} List</h4>
             <div className="rti-table-header-actions">
@@ -2502,7 +2605,10 @@ export const ModuleList = ({ slug }) => {
                 <div className="card border mb-2 rti-clickable-row" key={`mobile-${slug}-${row.sr || row.id || rowIndex}-${rowIndex}`} onClick={() => openRowView(row)}>
                   <div className="card-body">
                     <div className="d-flex justify-content-between gap-2">
-                      <strong>{mobilePrimaryText(row)}</strong>
+                      <div className="d-flex align-items-center gap-3">
+                        {slug === "user-profile" && <UserAvatar src={row.image} name={row.name} className="rti-user-avatar--mobile" />}
+                        <strong>{mobilePrimaryText(row)}</strong>
+                      </div>
                       {row.status && statusBadge(row.status)}
                     </div>
                     <p className="mb-1">{mobileSecondaryText(row) || row.id || "-"}</p>
@@ -2638,11 +2744,7 @@ const DetailGrid = ({ fields, row, onStatus }) => (
             ) : field === "productImage" ? (
               <img src={row.productImage || row.image || profile} alt={row.productName || "Product"} className="rti-detail-image" />
             ) : field === "profile_image" ? (
-              row.image || row.profile_image ? (
-                <img src={row.image || row.profile_image || profile} alt={row.name || row.username || "Profile"} className="rti-detail-image" />
-              ) : (
-                row[field] || "-"
-              )
+              <UserAvatar src={row.image || resolveUserImageUrl(row.profile_image)} name={row.name || row.username} className="rti-user-avatar--detail" />
             ) : field === "bio" || (field === "description" && row.bio) ? (
               <span><strong>Bio:-</strong> {row.bio || row[field] || "-"}</span>
             ) : (
@@ -2655,17 +2757,18 @@ const DetailGrid = ({ fields, row, onStatus }) => (
   </div>
 );
 
-const ProfileDetailLayout = ({ row, config, onImage, onStatus }) => {
+const ProfileDetailLayout = ({ row, config, onImage, onStatus, userProfile = false }) => {
   const displayName = row.name || [row.firstname, row.lastname].filter(Boolean).join(" ").trim() || row.username || "User";
   const detailFields = config.profileView ? config.details.filter((field) => !["firstname", "lastname", "profile_image"].includes(field)) : config.details;
+  const image = row.image || resolveUserImageUrl(row.profile_image);
 
   return (
-    <div className="card rti-profile-details-card">
+    <div className={`card rti-profile-details-card ${userProfile ? "rti-user-profile-details-card" : ""}`}>
       <div className="card-header d-flex align-items-center justify-content-between flex-wrap gap-3">
         <div className="d-flex align-items-center gap-3">
           <div>
-            <button type="button" className="rti-image-button" onClick={() => onImage(row.image || row.profile_image || profile)}>
-              <img src={row.image || row.profile_image || profile} alt={displayName} className="rounded-circle rti-profile-detail-avatar" />
+            <button type="button" className="rti-image-button" onClick={() => image && onImage(image)} disabled={!image}>
+              <UserAvatar src={image} name={displayName} className="rti-profile-detail-avatar" />
             </button>
           </div>
           <div>
@@ -2829,7 +2932,7 @@ export const ModuleView = ({ slug }) => {
       {slug === "quiz" ? (
         <QuizDetail row={row} onStatus={() => setConfirmStatus(true)} />
       ) : config.profileView || slug === "network" ? (
-        <ProfileDetailLayout row={row} config={config} onImage={setImagePreview} onStatus={() => setConfirmStatus(true)} />
+        <ProfileDetailLayout row={row} config={config} onImage={setImagePreview} onStatus={() => setConfirmStatus(true)} userProfile={slug === "user-profile"} />
       ) : (
         <>
           <div className="card">
@@ -2910,7 +3013,7 @@ const Field = ({ label, name, type = "text", as = "input", options, multiple = f
 
   return (
     <div className="form-group mb-3 row">
-      <label className="col-lg-4 col-form-label" htmlFor={name}>
+      <label className="col-lg-4 col-form-label" htmlFor={as === "select" && !allowCustom ? `${name}-select` : name}>
         {label} {required && <span className="text-danger">*</span>}
       </label>
       <div className="col-lg-8">
@@ -2932,8 +3035,8 @@ const Field = ({ label, name, type = "text", as = "input", options, multiple = f
           </>
         ) : as === "select" ? (
           <div className="card-body Cms-selecter p-0">
-            <label className="from-label visually-hidden">{label}</label>
             <Select
+              inputId={`${name}-select`}
               options={toSelectOptions(options)}
               className="custom-react-select"
               classNamePrefix="rti-react-select"
@@ -3480,9 +3583,9 @@ export const ModuleForm = ({ slug, mode = "Update" }) => {
           Back
         </Link>
       </PageHeading>
-      <div className="card">
+      <div className="card rti-module-form-card">
         <div className="card-header">
-          <h4 className="card-title mb-0">{mode} Form</h4>
+          <h4 className="card-title mb-0">{config.title} Details</h4>
         </div>
         <div className="card-body">
           <form className="form-valide" onSubmit={async (event) => {
@@ -3515,7 +3618,7 @@ export const ModuleForm = ({ slug, mode = "Update" }) => {
               setSaving(false);
             }
           }}>
-            <div className="row">
+            <div className="row rti-module-form-fields">
               <div className="col-xl-6">
                 {allFields.slice(0, Math.ceil(allFields.length / 2)).map(renderField)}
                 {config.form === "user" && <ImageUpload title="Profile Image Upload" value={currentRow.image} />}
@@ -3530,14 +3633,12 @@ export const ModuleForm = ({ slug, mode = "Update" }) => {
               </div>
             </div>
             {isQuiz && <QuizQuestions currentRow={currentRow} />}
-            <div className="form-group mb-3 row">
-              <div className="col-lg-8 ms-auto">
-                <button type="submit" className="btn btn-primary" disabled={saving}>
-                  {saving && <span className="spinner-border spinner-border-sm me-2" />}
-                  {submitLabel}
-                </button>
-                <Link to={`/admin/${slug}`} className="btn btn-light ms-2">Cancel</Link>
-              </div>
+            <div className="rti-module-form-actions">
+              <Link to={`/admin/${slug}`} className="btn btn-light">Cancel</Link>
+              <button type="submit" className="btn btn-primary" disabled={saving}>
+                {saving && <span className="spinner-border spinner-border-sm me-2" />}
+                {submitLabel}
+              </button>
             </div>
           </form>
         </div>
