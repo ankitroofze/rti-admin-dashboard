@@ -2,6 +2,7 @@ import React, { useEffect, useReducer } from "react";
 import { createPortal } from "react-dom";
 import { Collapse } from "react-bootstrap";
 import { Link, useLocation } from "react-router-dom";
+import logo from "../../assets/images/rti.png";
 
 const MenuList = [
   {
@@ -202,6 +203,10 @@ const SideBar = ({ onMobileNavigate = () => {} }) => {
 
   return (
     <nav className="deznav rti-admin-navigation" aria-label="Admin navigation">
+      <Link className="rti-sidebar-brand" to="/admin/dashboard" onClick={onMobileNavigate} aria-label="RTI Media dashboard">
+        <img src={logo} alt="" />
+        <span><strong>RTI Media</strong><small>Admin Panel</small></span>
+      </Link>
       <div className="deznav-scroll">
         <ul className="metismenu" id="menu">
           {MenuList.map((data, index) => {

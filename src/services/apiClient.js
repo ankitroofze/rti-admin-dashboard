@@ -1,10 +1,11 @@
+import { addApiConsoleLogging } from "./apiConsoleLogger";
 import axios from "axios";
 import { clearAuthSession, getAuthToken } from "./authSession";
 
 // Yeh bilkul sahi hai, isme koi change nahi karna hai
 const API_BASE_URL = import.meta.env.DEV
   ? "/api/rti-admin"
-  : "https://rtiapi.roofze.in/api/rti-admin";
+  : `${(import.meta.env.VITE_API_BASE_URL || "https://demo.bhartiyamahitiadhikar.com/api").replace(/\/+$/, "")}/rti-admin`;
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -15,6 +16,8 @@ const apiClient = axios.create({
 });
 
 // ... baaki ka aapka interceptors wala code same rahega, usme koi dikkat nahi hai.
+
+addApiConsoleLogging(apiClient);
 
 apiClient.interceptors.request.use((config) => {
   const token = getAuthToken();

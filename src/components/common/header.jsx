@@ -1,7 +1,6 @@
 import React, { useContext } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Dropdown } from "react-bootstrap";
-import profile from "../../assets/images/profile/17.jpg";
 import logo from "../../assets/images/rti.png";
 import { ThemeContext } from "../../context/ThemeContext.jsx";
 import { toast } from "react-toastify";
@@ -46,7 +45,7 @@ const Header = ({ sidebarCollapsed = false, onToggleSidebar = () => {} }) => {
   // 🔥 CLEAN LOGOUT LOGIC: Interceptor handles the token automatically now!
   const handleLogout = async () => {
   try {
-    // ⚠️ Sirf '/logout' likhna hai, apiClient khud aage 'https://rtiapi.roofze.in/api/rti-admin' jod dega
+    // ⚠️ Sirf '/logout' likhna hai, apiClient khud aage 'https://demo.bhartiyamahitiadhikar.com/api/rti-admin' jod dega
     await apiClient.post("/logout", {});
     toast.success("Logged out successfully");
   } catch (err) {
@@ -66,14 +65,12 @@ const Header = ({ sidebarCollapsed = false, onToggleSidebar = () => {} }) => {
         <nav className="navbar navbar-expand">
           <div className="collapse navbar-collapse justify-content-between">
             <div className="header-left">
-              <Link to="/admin/dashboard" className="rti-header-logo rti-header-logo-start">
-                <img src={logo} alt="RTI" />
-              </Link>
               <button
                 type="button"
                 className={`nav-control ${sidebarCollapsed ? "is-active" : ""}`}
                 onClick={onToggleSidebar}
                 aria-label="Toggle sidebar"
+                aria-controls="menu"
               >
                 <div className={`hamburger ${sidebarCollapsed ? "is-active" : ""}`}>
                   <span className="line"></span>
@@ -81,24 +78,16 @@ const Header = ({ sidebarCollapsed = false, onToggleSidebar = () => {} }) => {
                   <span className="line"></span>
                 </div>
               </button>
+              <Link to="/admin/dashboard" className="rti-header-logo rti-header-logo-start">
+                <img src={logo} alt="" />
+                <span>RTI Media</span>
+              </Link>
               <div className="dashboard_bar" style={{ textTransform: "capitalize" }}>
                 {finalName.join(" ").length === 0 ? "Dashboard" : finalName.join(" ")}
               </div>
             </div>
 
             <ul className="navbar-nav header-right">
-              <li className="nav-item">
-                <form onSubmit={(event) => event.preventDefault()}>
-                  <div className="input-group search-area d-lg-inline-flex d-none me-3 rti-header-search">
-                    <div className="input-group-text" id="header-search">
-                      <button className="bg-transparent border-0" type="button">
-                        <i className="flaticon-381-search-2"></i>
-                      </button>
-                    </div>
-                    <input className="form-control" type="text" placeholder="Search here..." />
-                  </div>
-                </form>
-              </li>
               <li className="nav-item dropdown notification_dropdown" onClick={ChangeMode}>
                 <Link
                   to="#"
@@ -119,7 +108,9 @@ const Header = ({ sidebarCollapsed = false, onToggleSidebar = () => {} }) => {
                   role="button"
                   data-toggle="dropdown"
                 >
-                  <img src={profile} width={20} alt="" />
+                  <span className="rti-header-account-icon" aria-hidden="true">
+                    <i className="fa-solid fa-user" />
+                  </span>
                   <div className="header-info">
                     <span className="text-black">
                       <strong>Peter Parkur</strong>

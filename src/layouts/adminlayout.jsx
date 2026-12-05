@@ -36,7 +36,7 @@ const AdminLayout = () => {
   }, [navigate]);
 
   return (
-    <div id="main-wrapper" className={`show ${sidebarCollapsed ? "menu-toggle" : ""}`}>
+    <div id="main-wrapper" className={`show rti-admin-shell ${sidebarCollapsed ? "menu-toggle" : ""}`}>
       <AppToast show={Boolean(toast)} message={toast} onClose={() => setToast("")} />
       <Sidebar
         onMobileNavigate={() => {

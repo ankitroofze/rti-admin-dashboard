@@ -4,7 +4,8 @@ import babel from '@rolldown/plugin-babel'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
-  const apiProxyTarget = env.VITE_API_PROXY_TARGET || 'https://rtiapi.roofze.in'
+  const apiProxyTarget = env.VITE_API_PROXY_TARGET ||
+    new URL(env.VITE_API_BASE_URL || 'https://demo.bhartiyamahitiadhikar.com/api').origin
   const adminProxyTarget = env.VITE_RTI_ADMIN_PROXY_TARGET || apiProxyTarget
 
   return {

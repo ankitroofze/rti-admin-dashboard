@@ -110,7 +110,6 @@ export default function Login() {
             // Professional cleaner endpoint call using custom client
             const response = await axiosClient.post('/login', formData); 
 
-            console.log("LOGIN RESPONSE => ", response.data);
 
             const token = findAuthToken(response.data);
             const user = findUser(response.data);

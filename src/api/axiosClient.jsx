@@ -1,9 +1,10 @@
+import { addApiConsoleLogging } from "../services/apiConsoleLogger";
 import axios from "axios";
 import { clearAuthSession, getAuthToken } from "../services/authSession";
 
 const API_BASE_URL = import.meta.env.DEV
   ? "/api/rti-admin"
-  : "https://rtiapi.roofze.in/api/rti-admin";
+  : `${(import.meta.env.VITE_API_BASE_URL || "https://demo.bhartiyamahitiadhikar.com/api").replace(/\/+$/, "")}/rti-admin`;
 
 const axiosClient = axios.create({
   baseURL: API_BASE_URL,
@@ -12,6 +13,8 @@ const axiosClient = axios.create({
     Accept: "application/json",
   },
 });
+
+addApiConsoleLogging(axiosClient);
 
 axiosClient.interceptors.request.use((config) => {
   const token = getAuthToken();
@@ -23,12 +26,6 @@ axiosClient.interceptors.request.use((config) => {
     if (!config.headers["Content-Type"]) {
       delete config.headers["Content-Type"];
     }
-    console.log("FORMDATA_REQUEST", {
-      url: config.url,
-      method: config.method,
-      withCredentials: config.withCredentials,
-      payload: Object.fromEntries(config.data.entries()),
-    });
   } else if (config.data && !config.headers["Content-Type"]) {
     config.headers["Content-Type"] = "application/json";
   }

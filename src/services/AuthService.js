@@ -1,9 +1,12 @@
+import { addApiConsoleLogging } from "./apiConsoleLogger";
 import axios from 'axios';
 import swal from "sweetalert";
 import {
     loginConfirmedAction,
     Logout,
 } from '../store/actions/AuthActions';
+
+addApiConsoleLogging(axios);
 
 export function signUp(email, password) {
     //axios call
