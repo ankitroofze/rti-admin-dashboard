@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Modal, Form, Button } from "react-bootstrap";
 import AppToast from "../../components/common/AppToast";
@@ -10,7 +10,6 @@ import {
   TYPE_CONFIG,
   formatReportDate,
   getApiErrorMessage,
-  getCachedReports,
   getReports,
   setActiveReport,
   updateReportStatus,
@@ -72,7 +71,11 @@ const Reports = () => {
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [lastPage, setLastPage] = useState(1);
-  const [loading, setLoading] = useState(true);
+  const [refresh, setRefresh] = useState(0);
+  const [result, setResult] = useState(null);
+  const requestKey = JSON.stringify([activeType, activeStatus, perPage, page, refresh]);
+  const loading = result?.key !== requestKey;
+  const loadError = !loading && result?.error;
 
   // Status Change Modal State
   const [statusModalReport, setStatusModalReport] = useState(null);
@@ -92,47 +95,26 @@ const Reports = () => {
 
   const notify = (message, variant = "success") => setToast({ message, variant });
 
-  // Load Reports from Server (instant SWR display)
-  const loadReports = useCallback(async () => {
-    const cached = getCachedReports({
-      type: activeType,
-      status: activeStatus,
-      per_page: perPage,
-      page,
-    });
-    if (cached) {
-      setRows(cached.rows || []);
-      setTotal(cached.total || 0);
-      setLastPage(cached.lastPage || 1);
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
-
-    try {
-      const result = await getReports({
-        type: activeType,
-        status: activeStatus,
-        per_page: perPage,
-        page,
-      });
-      setRows(result.rows || []);
-      setTotal(result.total || 0);
-      setLastPage(result.lastPage || 1);
-    } catch (error) {
-      if (!cached) {
-        notify(getApiErrorMessage(error, "Failed to load reports. Please try again."), "error");
-        setRows([]);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [activeType, activeStatus, perPage, page]);
-
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadReports();
-  }, [loadReports]);
+    let active = true;
+    setResult(null);
+    getReports({ type: activeType, status: activeStatus, per_page: perPage, page })
+      .then((data) => {
+        if (!active) return;
+        setRows(data.rows || []);
+        setTotal(data.total || 0);
+        setLastPage(data.lastPage || 1);
+        setResult({ key: requestKey });
+      })
+      .catch((error) => {
+        if (!active) return;
+        setRows([]);
+        setTotal(0);
+        setLastPage(1);
+        setResult({ key: requestKey, error: getApiErrorMessage(error, "Failed to load reports. Please try again.") });
+      });
+    return () => { active = false; };
+  }, [activeType, activeStatus, perPage, page, requestKey]);
 
   // Client-side text search over fetched rows
   const filteredRows = useMemo(() => {
@@ -325,7 +307,7 @@ const Reports = () => {
               <button
                 type="button"
                 className="btn btn-light btn-sm"
-                onClick={loadReports}
+                onClick={() => setRefresh((value) => value + 1)}
                 disabled={loading}
                 title="Refresh Reports"
               >
@@ -362,7 +344,10 @@ const Reports = () => {
                     </tr>
                   )}
 
-                  {!loading && !filteredRows.length && (
+                  {loadError && (
+                    <tr><td colSpan={9} className="text-center text-danger py-4" role="alert">{loadError}</td></tr>
+                  )}
+                  {!loading && !loadError && !filteredRows.length && (
                     <tr>
                       <td colSpan={9} className="text-center py-5 text-muted">
                         <i className="fa fa-folder-open fa-2x mb-2 d-block text-secondary opacity-50" />
@@ -510,7 +495,7 @@ const Reports = () => {
             {lastPage > 1 && (
               <div className="d-flex align-items-center justify-content-between p-3 border-top flex-wrap gap-2">
                 <div className="small text-muted">
-                  Showing page <strong>{page}</strong> of <strong>{lastPage}</strong> (Total {total} reports)
+                  {!loading && !loadError && <>Showing page <strong>{page}</strong> of <strong>{lastPage}</strong> (Total {total} reports)</>}
                 </div>
                 <div className="btn-group btn-group-sm">
                   <button

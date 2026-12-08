@@ -165,7 +165,7 @@ const hasActiveRoute = (item, pathname) => (
   isRouteActive(item.to, pathname) || item.content?.some((child) => hasActiveRoute(child, pathname))
 );
 
-const SideBar = ({ onMobileNavigate = () => {} }) => {
+const SideBar = ({ collapsed, hidden, onExpandGroup, onMobileNavigate }) => {
   const d = new Date();
   const location = useLocation();
   const [state, setState] = useReducer(reducer, initialState);
@@ -180,10 +180,7 @@ const SideBar = ({ onMobileNavigate = () => {} }) => {
   };
 
   const showCollapsedTooltip = (event, title) => {
-    const wrapper = document.getElementById("main-wrapper");
-    const isCollapsed = wrapper?.classList.contains("menu-toggle");
-    const isMobile = window.matchMedia("(max-width: 700px)").matches;
-    if (!isCollapsed || isMobile) return;
+    if (!collapsed) return;
 
     const rect = event.currentTarget.getBoundingClientRect();
     setTooltip({
@@ -222,7 +219,7 @@ const SideBar = ({ onMobileNavigate = () => {} }) => {
   }, [location.pathname]);
 
   return (
-    <div className="deznav">
+    <nav className="deznav" id="admin-navigation" aria-label="Admin navigation" inert={hidden}>
       <div className="deznav-scroll">
         <ul className="metismenu" id="menu">
           {MenuList.map((data, index) => {
@@ -242,12 +239,22 @@ const SideBar = ({ onMobileNavigate = () => {} }) => {
               <li className={`has-menu ${isActive ? "mm-active" : ""}`} key={index}>
                 {data.content && data.content.length > 0 ? (
                   <>
-                    <Link
-                      to="#"
-                      className="has-arrow ai-icon"
+                    <button
+                      type="button"
+                      className="rti-menu-group"
                       data-title={data.title}
                       title={data.title}
-                      onClick={() => handleMenuActive(data.title)}
+                      aria-label={data.title}
+                      aria-expanded={!collapsed && state.active === data.title}
+                      onClick={() => {
+                        hideCollapsedTooltip();
+                        if (collapsed) {
+                          onExpandGroup();
+                          setState({ active: data.title });
+                        } else {
+                          handleMenuActive(data.title);
+                        }
+                      }}
                       onMouseEnter={(event) => showCollapsedTooltip(event, data.title)}
                       onMouseLeave={hideCollapsedTooltip}
                       onFocus={(event) => showCollapsedTooltip(event, data.title)}
@@ -262,8 +269,8 @@ const SideBar = ({ onMobileNavigate = () => {} }) => {
                           </span>
                         )}
                       </span>
-                    </Link>
-                    <Collapse in={state.active === data.title}>
+                    </button>
+                    <Collapse in={!collapsed && state.active === data.title}>
                       <ul className={`${menuClass === "mm-collapse" ? "mm-show" : ""}`}>
                         {data.content.map((item, itemIndex) => (
                           <li
@@ -333,6 +340,7 @@ const SideBar = ({ onMobileNavigate = () => {} }) => {
                     className={`${data.to?.split("/").pop() === path ? "mm-active" : ""}`}
                     data-title={data.title}
                     title={data.title}
+                    aria-label={data.title}
                     onClick={onMobileNavigate}
                     onMouseEnter={(event) => showCollapsedTooltip(event, data.title)}
                     onMouseLeave={hideCollapsedTooltip}
@@ -363,7 +371,7 @@ const SideBar = ({ onMobileNavigate = () => {} }) => {
           <p>Made by Roofze Digital Hub</p>
         </div>
       </div>
-      {tooltip && createPortal(
+      {collapsed && tooltip && createPortal(
         <div
           className="rti-sidebar-tooltip"
           style={{ top: `${tooltip.top}px`, left: `${tooltip.left}px` }}
@@ -372,7 +380,7 @@ const SideBar = ({ onMobileNavigate = () => {} }) => {
         </div>,
         document.body
       )}
-    </div>
+    </nav>
   );
 };
 

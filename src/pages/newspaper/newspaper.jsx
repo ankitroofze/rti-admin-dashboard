@@ -36,6 +36,7 @@ const Newspaper = () => {
   const navigate = useNavigate();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
   const [page, setPage] = useState(1);
@@ -53,12 +54,14 @@ const Newspaper = () => {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
+    setRows([]);
     try {
       const list = await listNewspapers();
       // naya sabse upar (id descending), id na ho to server ka order
       setRows([...list].sort((a, b) => Number(b.id) - Number(a.id) || 0));
     } catch (error) {
-      notify(getApiErrorMessage(error, "Unable to load newspapers from server"), "error");
+      setLoadError(getApiErrorMessage(error, "Unable to load newspapers from server"));
     } finally {
       setLoading(false);
     }
@@ -196,7 +199,10 @@ const Newspaper = () => {
                       </td>
                     </tr>
                   )}
-                  {!loading && !pageRows.length && (
+                  {loadError && (
+                    <tr><td colSpan={9} className="text-center text-danger py-4" role="alert">{loadError}</td></tr>
+                  )}
+                  {!loading && !loadError && !pageRows.length && (
                     <tr>
                       <td colSpan={9} className="text-center py-4">No records found</td>
                     </tr>

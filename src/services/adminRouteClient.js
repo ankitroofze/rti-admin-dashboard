@@ -1,4 +1,5 @@
 import axios from "axios";
+import apiClient from "./apiClient";
 import { clearAuthSession, getAuthToken } from "./authSession";
 
 const getAppLoginPath = () => {
@@ -10,12 +11,8 @@ const getAppLoginPath = () => {
   return "/";
 };
 
-const ADMIN_ROUTE_BASE_URL = import.meta.env.DEV
-  ? "/rti-admin"
-  : "https://189.72.144.238/api/rti-admin";
-
 const adminRouteClient = axios.create({
-  baseURL: ADMIN_ROUTE_BASE_URL,
+  baseURL: apiClient.defaults.baseURL,
   timeout: 12000,
   headers: {
     Accept: "application/json",

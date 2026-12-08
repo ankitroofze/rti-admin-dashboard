@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import API from "../../api/api";
 import apiClient from "../../services/apiClient";
 import { getAuthToken } from "../../services/authSession";
-import AppToast from "../../components/common/AppToast";
 import statesDistricts from "../../data/statesDistricts.json";
 import districtBlocks from "../../data/districtBlocks.json";
 import { getVillagesByTaluka } from "../../utils/villages";
@@ -184,7 +183,7 @@ const Select = ({ value, onChange, options, placeholder, disabled }) => (
 const SubscriptionSeats = () => {
   const [soldMap, setSoldMap] = useState(new Map());
   const [loading, setLoading] = useState(true);
-  const [toast, setToast] = useState("");
+  const [loadError, setLoadError] = useState("");
 
   const [level, setLevel] = useState("village");
   const [roleId, setRoleId] = useState(String(rolesForLevel("village")[0].id)); // "all" ya role id
@@ -194,10 +193,16 @@ const SubscriptionSeats = () => {
   const [statusFilter, setStatusFilter] = useState("all"); // all | sold | unsold
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [villages, setVillages] = useState({ list: [], loading: false });
+  const [villageResult, setVillageResult] = useState(null);
+  const villageKey = level === "village" && district && taluka ? JSON.stringify([district, taluka]) : "";
+  const villages = villageKey && villageResult?.key === villageKey
+    ? villageResult
+    : { list: [], loading: Boolean(villageKey) };
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
+    setSoldMap(new Map());
     try {
       let planMap = {};
       try {
@@ -214,7 +219,7 @@ const SubscriptionSeats = () => {
       });
       setSoldMap(map);
     } catch (error) {
-      setToast(error?.response?.data?.message || error?.message || "Unable to load data from server");
+      setLoadError(error?.response?.data?.message || error?.message || "Unable to load data from server");
     } finally {
       setLoading(false);
     }
@@ -229,14 +234,14 @@ const SubscriptionSeats = () => {
   const needTaluka = level === "village";
 
   useEffect(() => {
-    if (level !== "village" || !district || !taluka) { setVillages({ list: [], loading: false }); return undefined; }
+    if (!villageKey) return;
     let active = true;
-    setVillages({ list: [], loading: true });
+    setVillageResult(null);
     getVillagesByTaluka(district, taluka)
-      .then((list) => active && setVillages({ list, loading: false }))
-      .catch(() => active && setVillages({ list: [], loading: false }));
+      .then((list) => active && setVillageResult({ key: villageKey, list, loading: false }))
+      .catch(() => active && setVillageResult({ key: villageKey, list: [], loading: false }));
     return () => { active = false; };
-  }, [level, district, taluka]);
+  }, [villageKey, district, taluka]);
 
   const changeLevel = (key) => {
     setLevel(key);
@@ -279,6 +284,7 @@ const SubscriptionSeats = () => {
 
   const missing = [needState && !state && "state", needDistrict && !district && "district", needTaluka && !taluka && "taluka"].filter(Boolean);
   const prompt = loading ? "Loading..."
+    : loadError ? loadError
     : !locations ? `Select ${missing.join(", ")} to see the ${levelLabel(level).toLowerCase()} list.`
     : level === "village" && villages.loading ? "Loading villages..."
     : level === "village" && !villages.list.length ? "No village data found for this taluka." : "";
@@ -294,7 +300,6 @@ const SubscriptionSeats = () => {
         .rti-seat-prompt{text-align:center;padding:48px 12px;opacity:.75}
         .rti-seat-prompt i{font-size:34px;margin-bottom:10px;display:block}
       `}</style>
-      <AppToast show={Boolean(toast)} message={toast} onClose={() => setToast("")} variant="error" />
 
       <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-4">
         <h3 className="mb-0">Subscription Seats — Sold / Unsold</h3>
@@ -329,14 +334,21 @@ const SubscriptionSeats = () => {
             <input type="search" className="form-control" placeholder={`Search ${levelLabel(level).toLowerCase()} / buyer...`} value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
 
-          <div className="rti-seat-row">
-            <button type="button" className={`btn btn-sm ${statusFilter === "all" ? "btn-primary" : "btn-light"}`} onClick={() => setStatusFilter("all")}>All ({soldCount + unsoldCount})</button>
-            <button type="button" className={`btn btn-sm ${statusFilter === "sold" ? "btn-danger" : "btn-outline-danger"}`} onClick={() => setStatusFilter("sold")}>Sold ({soldCount})</button>
-            <button type="button" className={`btn btn-sm ${statusFilter === "unsold" ? "btn-success" : "btn-outline-success"}`} onClick={() => setStatusFilter("unsold")}>Unsold ({unsoldCount})</button>
-          </div>
+          {!loading && !loadError && (
+            <div className="rti-seat-row">
+              <button type="button" className={`btn btn-sm ${statusFilter === "all" ? "btn-primary" : "btn-light"}`} onClick={() => setStatusFilter("all")}>All ({soldCount + unsoldCount})</button>
+              <button type="button" className={`btn btn-sm ${statusFilter === "sold" ? "btn-danger" : "btn-outline-danger"}`} onClick={() => setStatusFilter("sold")}>Sold ({soldCount})</button>
+              <button type="button" className={`btn btn-sm ${statusFilter === "unsold" ? "btn-success" : "btn-outline-success"}`} onClick={() => setStatusFilter("unsold")}>Unsold ({unsoldCount})</button>
+            </div>
+          )}
 
           {prompt ? (
-            <div className="rti-seat-prompt"><i className="fa fa-map-location-dot" />{prompt}</div>
+            <div className="rti-seat-prompt" role={loadError ? "alert" : "status"}>
+              {loading || villages.loading
+                ? <span className="spinner-border spinner-border-sm" aria-hidden="true" />
+                : <i className={loadError ? "fa fa-circle-exclamation" : "fa fa-map-location-dot"} aria-hidden="true" />}
+              {prompt}
+            </div>
           ) : (
             <>
               <div className="table-responsive">

@@ -17,7 +17,7 @@ const API = {
    USERS_SHOW: (user) => `/users/${user}`,
    USERS_UPDATE: (user) => `/users/${user}`,
    USERS_DELETE: (user) => `/users/${user}`,
-   USERS_STATUS: (user) => `/users/${user}/status`,
+   USERS_STATUS: (user) => `/users-status/${user}`,
 
    // Quiz Routes
    QUIZ_INDEX : '/quiz-types',

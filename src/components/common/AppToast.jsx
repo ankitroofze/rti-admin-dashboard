@@ -1,6 +1,5 @@
-import React, { useEffect } from "react";
-import { ToastContainer, toast } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { useEffect, useRef } from "react";
+import { toast } from "react-toastify";
 
 const toastMap = {
   success: toast.success,
@@ -11,8 +10,14 @@ const toastMap = {
 };
 
 const AppToast = ({ show, variant = "success", message, onClose }) => {
+  const closeHandler = useRef(onClose);
+  useEffect(() => {
+    closeHandler.current = onClose;
+  }, [onClose]);
+
   useEffect(() => {
     if (!show || !message) return;
+    let current = true;
     const notify = toastMap[variant] || toast.success;
     notify(message, {
       position: "top-right",
@@ -21,11 +26,14 @@ const AppToast = ({ show, variant = "success", message, onClose }) => {
       closeOnClick: true,
       pauseOnHover: true,
       draggable: true,
-      onClose,
+      onClose: () => {
+        if (current) closeHandler.current?.();
+      },
     });
-  }, [message, onClose, show, variant]);
+    return () => { current = false; };
+  }, [message, show, variant]);
 
-  return <ToastContainer limit={1} newestOnTop />;
+  return null;
 };
 
 export default AppToast;
