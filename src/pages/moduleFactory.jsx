@@ -306,14 +306,10 @@ const roleLabelById = subscriptionRoles.reduce((map, label, index) => {
   return map;
 }, {});
 
-// ✅ NAYA — Premium ek "open" plan hai: isme koi role_id backend ko nahi jayega,
-// isliye ye plan sabhi users ko dikhega aur checkout pe sabhi seats open honge.
 const OPEN_ROLE_LABEL = "Premium (All Roles - Open)";
 const subscriptionRoleOptions = [...subscriptionRoles, OPEN_ROLE_LABEL];
 
-// ✅ FIX — Backend ab role_id ko "required" maang raha hai, isliye Premium (open) plan me bhi role_id bhejna zaroori hai.
-// Premium = koi specific role nahi -> 0 (subscription-seats me bhi Premium/Open ke liye 0 hi use hota hai).
-// Agar backend ne Premium ke liye koi alag id rakhi ho to sirf yahi value badal do.
+// The legacy API uses role ID 0 for open Premium plans.
 const PREMIUM_ROLE_ID = "0";
 
 // ✅ NAYA — Plan ab LEVEL se banta hai (location se nahi). Admin ek role ka plan ek hi baar banayega.
@@ -1569,8 +1565,8 @@ const moduleApi = {
   delete: API.SUBSCRIPTION_PLAN_DELETE,
   status: API.SUBSCRIPTION_PLAN_STATUS,
   restore: API.SUBSCRIPTION_PLAN_RESTORE,
-  singular: "subscription_plan",
-  collection: "subscription_plans",
+  singular: "role_subscription_plan",
+  collection: "role_subscription_plans",
 },
 "ecom-buy": {
   index: API.ECOM_BUY_INDEX,
@@ -2198,7 +2194,8 @@ const normalizeModuleRow = (slug) => (row = {}, index = 0) => {
   }
   if (slug === "subscription-plan") {
     const roleIdRaw = row.role_id ?? row.roleId ?? "";
-    const baseRoleLabel = roleIdRaw ? (roleLabelById[Number(roleIdRaw)] || roleLabelById[roleIdRaw] || "") : "";
+    const isPremium = (row.plan_type ?? row.planType) === "premium" || String(roleIdRaw) === PREMIUM_ROLE_ID;
+    const baseRoleLabel = isPremium ? "" : roleLabelById[Number(roleIdRaw)] || "";
     const roleLabel = baseRoleLabel || OPEN_ROLE_LABEL;
     const planLevel = baseRoleLabel
       ? (fromLocationLevelValue(row.location_level ?? row.locationLevel) || getLevelFromRoleId(roleIdRaw))
@@ -2213,10 +2210,10 @@ const normalizeModuleRow = (slug) => (row = {}, index = 0) => {
     title: row.title || `Plan #${row.id || index + 1}`,   // 👈 sirf actual title, roleLabel fallback hata do
     level: planLevel,
     levelLabel: baseRoleLabel ? (planLevel || "National") : "All Levels (Premium)",
-    price: row.price || "",
-    offerPrice: row.offer_price || row.offerPrice || "",
-    credits: row.credits || "",
-    days: row.days || "",
+    price: row.price ?? "",
+    offerPrice: row.offer_price ?? row.offerPrice ?? "",
+    credits: row.credits ?? "",
+    days: row.days ?? "",
     // ✅ hide_ads (true => is plan ke active purchaser ko ads nahi dikhte)
     hide_ads: toBoolFlag(row.hide_ads ?? row.hideAds),
     hideAds: toBoolFlag(row.hide_ads ?? row.hideAds) ? "Yes" : "No",
@@ -2980,11 +2977,11 @@ append("tittle", record.title);
 
 if (slug === "subscription-plan") {
   append("title", record.title);
-  append("description", record.description);
+  payload.append("description", record.description ?? "");
   append("credits", record.credits);
   append("days", parseInt(record.days, 10) || 0);
   append("price", record.price);
-  append("offer_price", record.offerPrice || record.offer_price);
+  payload.append("offer_price", record.offerPrice ?? "");
   append("status", normalizeStatusValue(record.status));
   // ✅ hide_ads boolean (create + update dono me; OFF => "0" bhejna zaroori hai taaki DB me false save ho)
   payload.append("hide_ads", toBoolFlag(record.hideAds ?? record.hide_ads) ? "1" : "0");
@@ -3088,7 +3085,10 @@ append("status", normalizeStatusValue(record.status));
 
 const extractSavedRow = (payload, slug) => {
   const singular = moduleApi[slug]?.singular || (slug === "news" ? "news" : "quiz");
-  return payload?.[singular] || payload?.data?.[singular] || payload?.data?.record || payload?.record || payload?.data || payload;
+  const legacyPlan = slug === "subscription-plan"
+    ? payload?.subscription_plan || payload?.data?.subscription_plan
+    : undefined;
+  return payload?.[singular] || payload?.data?.[singular] || legacyPlan || payload?.data?.record || payload?.record || payload?.data || payload;
 };
 
 // Wallet and withdrawal endpoints require user_id; rows for all users are merged client-side.
@@ -3259,12 +3259,22 @@ const saveModuleToApi = async (slug, record, mode, currentRow = {}, form) => {
     console.warn(`No API configuration found for slug: ${slug}, saving locally only`);
     return normalizeModuleRow(slug)({ ...record, _local: true });
   }
-  if (!endpoints) return record;
   const payload = modulePayloadFromForm(slug, record, form);
+  const client = moduleClientForSlug(slug);
+  if (slug === "subscription-plan") {
+    const config = { headers: apiHeaders(), timeout: 12000 };
+    const response = mode === "Add"
+      ? await client.post(endpoints.add, payload, config)
+      : await client.put(endpoint(endpoints.update, currentRow), Object.fromEntries(payload), config);
+    const apiRow = extractSavedRow(response.data, slug);
+    if (!apiRow?.id) {
+      throw new Error("The subscription API did not return the saved plan.");
+    }
+    return normalizeModuleRow(slug)(apiRow);
+  }
   const requestPayload = new FormData();
   payload.forEach((value, key) => requestPayload.append(key, value));
   if (mode !== "Add") requestPayload.append("_method", "PUT");
-  const client = moduleClientForSlug(slug);
  const requestConfig = (slug === "news" || slug === "ads-management")
   ? { headers: buildMultipartHeaders(), timeout: 12000 }
   : { headers: apiHeaders(), timeout: 12000 };
@@ -6016,7 +6026,7 @@ const makeRecordFromForm = async (slug, config, form, existing = {}) => {
     quiz_count: data["quiz-count"] || existing.quiz_count || "",
     hideAds: data["hide-ads"] || existing.hideAds || "No",
     hide_ads: toBoolFlag(data["hide-ads"] ?? existing.hide_ads ?? existing.hideAds),
-    offerPrice: data["offer-price"] || data.offer_price || existing.offerPrice || existing.offer_price || "",
+    offerPrice: slug === "subscription-plan" ? data["offer-price"] ?? "" : data["offer-price"] || data.offer_price || existing.offerPrice || existing.offer_price || "",
     offer_price: data["offer-price"] || data.offer_price || existing.offer_price || existing.offerPrice || "",
     message: data.message || "",
     sentBy: data["sent-by"] || existing.sentBy || "",
@@ -6564,7 +6574,7 @@ useEffect(() => {
           : ["ecommerce-subscription", "ads-subscription"].includes(slug) ? "Create Plan"
             : slug === "quiz" ? "Submit All Questions"
               : `Create ${config.title}`
-      : slug === "subscription-plan" ? "Create Subscription" : `Update ${config.title}`;
+      : slug === "subscription-plan" ? "Update Subscription" : `Update ${config.title}`;
 
   const nextRecordId = useMemo(() => {
     if (mode !== "Add") return "";
@@ -6715,7 +6725,9 @@ useEffect(() => {
         />
       );
     }
-   return <Field key={name} label={label} name={name} type={type || "text"} value={fieldValue(name)} required={name === "password" ? mode !== "Update" : name === "village" ? false : true}  placeholder={name === "days" ? "Enter days" : undefined}/>;
+   const optionalPlanField = slug === "subscription-plan" && ["offer-price", "description"].includes(name);
+   const value = fieldValue(name);
+   return <Field key={name} label={label} name={name} type={type || "text"} value={slug === "subscription-plan" && type === "number" ? String(value) : value} required={name === "password" ? mode !== "Update" : name !== "village" && !optionalPlanField} placeholder={name === "days" ? "Enter days" : undefined}/>;
   };
 
   return (

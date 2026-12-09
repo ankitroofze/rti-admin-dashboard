@@ -305,7 +305,7 @@ export const getReports = async ({
 
 /**
  * Update report status
- * PATCH /admin-rti/reports/{reportId}/status
+ * POST /admin-rti/reports/{reportId}/status
  * Body: { "status": "resolved", "admin_remarks": "optional" }
  */
 export const updateReportStatus = async (reportId, nextStatus, remarks = "") => {
@@ -318,7 +318,7 @@ export const updateReportStatus = async (reportId, nextStatus, remarks = "") => 
     body.admin_remarks = remarks;
   }
 
-  const response = await adminRtiClient.patch(endpoint, body, {
+  const response = await adminRtiClient.post(endpoint, body, {
     timeout: 10000,
   });
 
