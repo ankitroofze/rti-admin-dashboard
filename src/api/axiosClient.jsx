@@ -11,7 +11,7 @@ const getAppLoginPath = () => {
 };
 
 const normalizeAdminApiUrl = (url) => {
-  const cleanUrl = String(url || "https://189.72.144.238/api/rti-admin").replace(/\/+$/, "");
+  const cleanUrl = String(url || "https://uatapi.bhartiyamahitiadhikar.com").replace(/\/+$/, "");
   if (cleanUrl.endsWith("/rti-admin")) return cleanUrl;
   return `${cleanUrl}/rti-admin`;
 };
