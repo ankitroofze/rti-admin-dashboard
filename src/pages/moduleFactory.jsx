@@ -1888,6 +1888,50 @@ const absoluteStorageUrl = (value) => {
   return new URL(path.startsWith("storage/") ? `/${path}` : `/storage/${path}`, storageOrigin).href;
 };
 
+// ---- media helpers (ads / enquiry) ----
+const MEDIA_EXT_RE = /\.(jpe?g|png|gif|webp|avif|bmp|svg|mp4|webm|ogg|mov|avi|pdf)(?:[?#]|$)/i;
+const mediaItemToUrl = (item) => {
+  if (!item) return "";
+  if (typeof item === "string") return absoluteStorageUrl(item);
+  if (typeof item === "object") {
+    return absoluteStorageUrl(item.url || item.image_url || item.image || item.media_url || item.media || item.path || item.file || item.file_path || "");
+  }
+  return "";
+};
+const toMediaList = (value) => {
+  if (!value) return [];
+  if (typeof value === "string") {
+    const t = value.trim();
+    if (t.startsWith("[")) {
+      try { return toMediaList(JSON.parse(t)); } catch { /* ignore */ }
+    }
+    const u = absoluteStorageUrl(t);
+    return u ? [u] : [];
+  }
+  if (Array.isArray(value)) return value.map(mediaItemToUrl).filter(Boolean);
+  const u = mediaItemToUrl(value);
+  return u ? [u] : [];
+};
+// Row me kisi bhi key me media/file/image ka URL ho to dhundh nikalta hai
+const findAnyMediaInRow = (row, depth = 0) => {
+  if (!row || typeof row !== "object" || depth > 2) return [];
+  const found = [];
+  Object.entries(row).forEach(([key, value]) => {
+    if (/^(user|subscription|plan|ads_subscription)$/i.test(key)) return;
+    if (typeof value === "string" && value && (MEDIA_EXT_RE.test(value) || (/(image|img|media|file|banner|photo|thumbnail|attachment)/i.test(key) && !/(type|id|name|count)$/i.test(key)))) {
+      found.push(...toMediaList(value));
+    } else if (Array.isArray(value) && /(image|img|media|file|banner|photo|attachment)/i.test(key)) {
+      found.push(...toMediaList(value));
+    } else if (value && typeof value === "object" && !Array.isArray(value) && /(image|media|file|banner|attachment|ads_detail|ad)$/i.test(key)) {
+      found.push(...findAnyMediaInRow(value, depth + 1));
+    }
+  });
+  return found;
+};
+const mediaFileNameFromUrl = (url) => {
+  try { return decodeURIComponent(new URL(url).pathname.split("/").filter(Boolean).pop() || ""); } catch { return ""; }
+};
+
 const profilePhotoSources = (row) => {
   const fields = [row.profile_image_url, row.profileImageUrl, row.profile_image, row.profileImage,
     row.profile_photo_url, row.profile_photo, row.avatar_url, row.avatar, row.photo_url, row.photo,
@@ -2357,25 +2401,43 @@ if (slug === "network") {
 }
 
 if (slug === "product-enquiry") {
-  const customerName = [row.first_name, row.last_name].filter(Boolean).join(" ").trim();
+  const customerName = [row.first_name, row.last_name].filter(Boolean).join(" ").trim()
+    || row.customer_name || row.user_name || row.name
+    || [row.user?.firstname, row.user?.lastname].filter(Boolean).join(" ").trim();
+  const enqType = String(row.type || "ecom").toLowerCase();
+  const related = row.ecom || row.ads || row.ad || row.ads_detail || row.product || {};
+  // Product name: API ke response me product_name / ecom.product_name aata hai
+  const realProductName = row.product_name
+    || related.product_name || related.title || related.name
+    || row.ads_title || row.title || "";
+  const fallbackProductName = row.ecom_id ? `${enqType === "ads" ? "Ad" : "Product"} #${row.ecom_id}` : "";
+  // Product images: product_images[] -> ecom.images[] -> ecom.image -> product_image -> image
+  const productImages = [...new Set([
+    ...toMediaList(row.product_images),
+    ...toMediaList(related.images),
+    ...toMediaList(related.image),
+    ...toMediaList(row.product_image),
+    ...toMediaList(row.image),
+  ])];
   return {
     ...row,
     _rowKey: String(row.id || `enquiry-${index}`),
     sr: row.sr || index + 1,
     id: row.id || "",
     user_id: row.user_id || "",
-    productName: row.type ? `${row.type === "ads" ? "Ad" : "Product"} #${row.ecom_id}` : `#${row.ecom_id || ""}`,
+    productName: realProductName || fallbackProductName,
     customerName: customerName || "-",
     ownerName: row.owner_name || "-",
-    mobileNumber: row.contact || row.mobile_number || "",
+    mobileNumber: row.contact || row.mobile_number || related.conatct || related.contact || "",
     email: row.email || "",
-    productImage: row.product_image || row.image || "",
+    productImage: productImages[0] || "",
+    productImages,
     message: row.message || "",
     dateTime: formatDisplayDate(row.created_at) || "",
     date: formatDisplayDate(row.created_at) || "",
     // type: ads | ecom   ,  enq_status: 1 New / 2 Review / 3 Closed
-    type: String(row.type || "ecom").toLowerCase(),
-    typeLabel: String(row.type || "ecom").toLowerCase() === "ads" ? "Ads" : "Ecom",
+    type: enqType,
+    typeLabel: enqType === "ads" ? "Ads" : "Ecom",
     enq_status: Number(row.enq_status ?? 1) || 1,
     enq_status_label: enqStatusLabel(row.enq_status, row.enq_status_label),
     status: enqStatusLabel(row.enq_status, row.enq_status_label),
@@ -2469,8 +2531,23 @@ if (slug === "reports-ads-view") {
   };
 }
 if (slug === "ads-management") {
-  console.log("ADS_MANAGEMENT_RAW_ROW", row); // 👈 TEMP — console khol ke real field names check kar, baad me hata dena
   const fallbackUserName = [row.user?.firstname, row.user?.lastname].filter(Boolean).join(" ").trim();
+  const adsMediaList = [...new Set([
+    ...toMediaList(row.image),
+    ...toMediaList(row.images),
+    ...toMediaList(row.image_url),
+    ...toMediaList(row.media),
+    ...toMediaList(row.media_url),
+    ...toMediaList(row.media_file),
+    ...toMediaList(row.mediaFile),
+    ...toMediaList(row.mediaFileUrl),
+    ...toMediaList(row.file),
+    ...toMediaList(row.ads_image),
+    ...toMediaList(row.ad_image),
+    ...toMediaList(row.banner),
+    ...toMediaList(row.attachment),
+    ...findAnyMediaInRow(row),
+  ])];
   return {
     ...row,
     _rowKey: String(row.id || row.ads_id || `ads-detail-${index}`),
@@ -2491,8 +2568,10 @@ if (slug === "ads-management") {
     endDate: formatDisplayDate(row.end_date || row.endDate) || "",
     adsDescription: row.description || row.ads_description || row.adsDescription || "",
     description: row.description || row.ads_description || row.adsDescription || "",
-      mediaFile: row.image || row.media_file || row.mediaFile || row.file || "",
-    mediaFileUrl: row.image || row.image_url || row.media_url || row.mediaFileUrl || "",
+    mediaFile: adsMediaList[0] ? (mediaFileNameFromUrl(adsMediaList[0]) || "View Media") : "",
+    mediaFileUrl: adsMediaList[0] || "",
+    images: adsMediaList,
+    media_type: row.media_type ?? (adsMediaList[0] && /\.(mp4|webm|ogg|mov|avi)(?:[?#]|$)/i.test(adsMediaList[0]) ? 2 : 1),
     createdAt: formatDisplayDate(row.createdAt || row.created_at) || "",
     updatedAt: formatDisplayDate(row.updatedAt || row.updated_at) || "",
     isDeleted: Number(row.is_deleted) === 1,
@@ -3439,7 +3518,8 @@ const updateModuleStatusInApi = async (slug, row, status) => {
   const buildStatusPayload = (value) => {
     const payload = new FormData();
     payload.append("status", value);
-    payload.append("_method", "PATCH");
+    // ads-subscription: server PATCH par 403 deta hai, isliye payload me bhi _method=POST bhejte hain
+    payload.append("_method", STATUS_ENDPOINT_ZERO_ONE_SLUGS.includes(slug) ? "POST" : "PATCH");
     return payload;
   };
   const statusValue = resolveStatusRequestValue(slug, status);
@@ -3449,8 +3529,8 @@ const updateModuleStatusInApi = async (slug, row, status) => {
     ? { headers: buildMultipartHeaders(), timeout: 12000 }
     : { headers: apiHeaders(), timeout: 12000 };
   const targetUrl = endpoints?.status ? endpoint(endpoints.status, row) : endpoint(endpoints.update, row);
-  // ads-subscription: backend contract = real PATCH + JSON body { status: 1 | 0 } (Authorization interceptor se)
-  const usesJsonPatch = STATUS_ENDPOINT_ZERO_ONE_SLUGS.includes(slug) && Boolean(endpoints?.status);
+  // ads-subscription: server real PATCH ko 403 deta hai, isliye POST + _method=PATCH (FormData) bhejte hain.
+  const usesJsonPatch = false;
   const sendStatus = (value, formPayload) =>
     usesJsonPatch
       ? client.patch(targetUrl, { status: value }, requestConfig)
@@ -5150,7 +5230,11 @@ const DetailGrid = ({ fields, row, onStatus, slug }) => (
                 ? <img src={row.pendingProfileImage} alt="Pending profile" className="rti-detail-image" />
                 : "-"
             ) : field === "productImage" ? (
-              <img src={row.productImage || row.image || profile} alt={row.productName || "Product"} className="rti-detail-image" />
+              <span className="d-flex flex-wrap gap-2">
+                {(Array.isArray(row.productImages) && row.productImages.length ? row.productImages : [row.productImage || row.image || profile]).map((src, i) => (
+                  <img key={`${src}-${i}`} src={src} alt={row.productName || "Product"} className="rti-detail-image" onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = profile; }} />
+                ))}
+              </span>
             ) : field === "profile_image" ? (
               <ProfilePhoto row={row} size={76} />
             ) : field === "bio" || (field === "description" && row.bio) ? (
@@ -5159,7 +5243,7 @@ const DetailGrid = ({ fields, row, onStatus, slug }) => (
               row[field] || "-"
             )}
           </strong>
-          {slug === "news" && field === "mediaFile" && row.mediaFileUrl && (
+          {(slug === "news" || slug === "ads-management") && field === "mediaFile" && row.mediaFileUrl && (
             <div className="d-flex flex-wrap gap-2 mt-2">
               <NewsMediaPreview row={row} />
             </div>
