@@ -1421,7 +1421,7 @@ const MODULE_API_SLUGS = [
   "reports-product-enquiry", "reports-user-wise", "reports-subscription", "reports-ads-view",
   "advertisement", "wallets", "withdrawal", "offices-addresses",
   "news-notification", "contact-us", "ads-view-tracking",
-  "quiz-subscription-create", "quiz-subscription-by-user", "quiz-attempts",
+  "quiz-subscription-create", "quiz-attempts",
   "question-bank",
   "network",                    // ✅ FIX: pehle missing tha, isliye fetch effect chalta hi nahi tha
   "user-follows", "user-blocks", "profile-update-requests", // ✅ NAYA — Admin RTI live APIs
@@ -5691,7 +5691,7 @@ export const ModuleView = ({ slug }) => {
   const [toast, setToast] = useState("");
   const [walletTxnDelete, setWalletTxnDelete] = useState(null); // wallet transaction jise delete karna hai
 useEffect(() => {
- if (slug === "quiz-subscription-by-user" || slug === "question-bank") return;
+ if (slug === "question-bank") return;
   let active = true;
 
  const loadDetail = async () => {

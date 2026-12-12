@@ -132,10 +132,6 @@ const MenuList = [
         title: "Quiz Subscription Purchasers",
         to: "/admin/quiz-subscription-purchasers",
       },
-        {
-        title: "Quiz Subscription By User",  // ✅ New
-        to: "/admin/quiz-subscription-by-user",
-      },
       {
         title: "Quiz Attempts By User",  // ✅ New module
         to: "/admin/quiz-attempts",

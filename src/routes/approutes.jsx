@@ -87,12 +87,6 @@ import QuizSubscriptionCreateStatus from "../pages/quiz-subscription-create/quiz
 import QuizAttempts from "../pages/quiz-attempts/quiz-attempts";
 import QuizAttemptsView from "../pages/quiz-attempts/quiz-attempts-view";
 
-import QuizSubscriptionUser from "../pages/quiz-subscription-user/quiz-subscription-user";
-import QuizSubscriptionUserView from "../pages/quiz-subscription-user/quiz-subscription-user-view";
-import QuizSubscriptionUserAdd from "../pages/quiz-subscription-user/quiz-subscription-user-add";
-import QuizSubscriptionUserUpdate from "../pages/quiz-subscription-user/quiz-subscription-user-update";
-import QuizSubscriptionUserDelete from "../pages/quiz-subscription-user/quiz-subscription-user-delete";
-import QuizSubscriptionUserStatus from "../pages/quiz-subscription-user/quiz-subscription-user-status";
 
 
 import Notification from "../pages/news-notification/notification";
@@ -158,7 +152,6 @@ const moduleRoutes = [
   { slug: "digital-newspaper", List: DigitalNewspaper, Add: DigitalNewspaper, Update: DigitalNewspaper },
   { slug: "quiz", List: Quiz, View: QuizView, Add: QuizAdd, Update: QuizUpdate, Deleted: QuizDeleted, Status: QuizStatus },
   { slug: "quiz-subscription-create", List: QuizSubscriptionCreate, View: QuizSubscriptionCreateView, Add: QuizSubscriptionCreateAdd, Update: QuizSubscriptionCreateUpdate, Deleted: QuizSubscriptionCreateDeleted, Status: QuizSubscriptionCreateStatus },
-  { slug: "quiz-subscription-by-user", List: QuizSubscriptionUser, View: QuizSubscriptionUserView, Add: QuizSubscriptionUserAdd, Update: QuizSubscriptionUserUpdate, Deleted: QuizSubscriptionUserDelete, Status: QuizSubscriptionUserStatus },
   { slug: "quiz-attempts", List: QuizAttempts, View: QuizAttemptsView },
   { slug: "news-notification", List: Notification, View: NotificationView, Deleted: NotificationDeleted },
   { slug: "ecommerce-subscription", List: EcommerceSubscription, View: EcommerceSubscriptionView, Add: EcommerceSubscriptionAdd, Update: EcommerceSubscriptionUpdate, Deleted: EcommerceSubscriptionDeleted, Status: EcommerceSubscriptionStatus },

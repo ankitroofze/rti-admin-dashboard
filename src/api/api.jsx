@@ -52,11 +52,6 @@ QUIZ_ATTEMPTS_SHOW: (id) => `/quiz-attempts/${id}`,
 QUIZ_ATTEMPTS_BY_USER: (userId) => `/users/${userId}/quiz-attempts`,
 QUIZ_ATTEMPTS_DELETE: (id) => `/quiz-attempts/${id}`,
 
-   QUIZ_SUBSCRIPTION_BY_USER_INDEX: '/user-quiz-subscriptions',
-   QUIZ_SUBSCRIPTION_BY_USER_SHOW: (subscription) => `/user-quiz-subscriptions/${subscription}`,
-   QUIZ_SUBSCRIPTION_BY_USER_UPDATE: (subscription) => `/user-quiz-subscriptions/${subscription}`,
-   QUIZ_SUBSCRIPTION_BY_USER_DELETE: (subscription) => `/user-quiz-subscriptions/${subscription}`,
-  
 QUESTION_ANS_INDEX: '/question-ans',
 QUESTION_ANS_ADMIN_INDEX: '/question-ans',
 QUESTION_ANS_BY_QUIZ_TYPE: (quizTypeId) => `/question-ans/${quizTypeId}`,
