@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Modal } from "react-bootstrap";
 import { toast as notify } from "react-toastify";
 import Select from "react-select";
@@ -641,9 +641,9 @@ details: ["title", "role", "levelLabel", "price", "offerPrice", "credits", "days
     add: false,
     filters: ["search", "status"],
     rows: [],
-    columns: [["sr", "Sr.No"], ["username", "User"], ["planTitle", "Plan"], ["credits", "Quiz Count"], ["amount", "Amount"], ["status", "Payment Status"], ["purchaseDate", "Purchase Date"], ["endDate", "Expiry"]],
+    columns: [["sr", "Sr.No"], ["username", "User Name"], ["userEmail", "Email"], ["userId", "User ID"], ["planTitle", "Plan Title"], ["amount", "Amount"], ["status", "Payment Status"], ["razorpayPaymentId", "Razorpay Payment ID"], ["purchaseDate", "Purchase Date"]],
     actions: ["view"],
-    details: ["id", "username", "userEmail", "planTitle", "credits", "days", "amount", "status", "purchaseDate", "startDate", "endDate", "validityStatus", "razorpayOrderId", "razorpayPaymentId", "failureReason"],
+    details: ["id", "username", "userEmail", "userId", "planTitle", "credits", "days", "amount", "status", "purchaseDate", "startDate", "endDate", "validityStatus", "razorpayOrderId", "razorpayPaymentId", "failureReason"],
   },
 
 
@@ -1009,7 +1009,7 @@ details: ["title", "role", "levelLabel", "price", "offerPrice", "credits", "days
     ["offerPrice", "Offer Price"],
     ["status", "Status"],
   ],
-  actions: ["view", "update", "status", "delete"],
+  actions: ["view", "update", "status", "delete", "buyers"],
   details: ["id", "title", "description", "quiz_count", "days", "price", "offerPrice", "status", "createdAt"],
   form: "quizSubscriptionCreate",
 },
@@ -1370,7 +1370,10 @@ const normalizePaymentStatus = (value, fallback) => {
   if (v === "failed" || v === "fail" || v === "error" || v === "rejected") {
     return "Failed";
   }
-  if (v === "unpaid" || v === "pending" || v === "created" || v === "initiated" || v === "0" || v === "inactive") {
+  if (v === "created") {
+    return "Created";
+  }
+  if (v === "unpaid" || v === "pending" || v === "initiated" || v === "0" || v === "inactive") {
     return "Unpaid";
   }
   if (v === "refunded") {
@@ -1384,6 +1387,7 @@ const paymentStatusBadge = (status) => {
   const map = {
     Paid: "success",
     Unpaid: "warning",
+    Created: "warning",
     Cancelled: "secondary",
     Failed: "danger",
     Refunded: "info",
@@ -1502,7 +1506,9 @@ const moduleApi = {
   collection: "plans",
 },
 "quiz-subscription-by-user": {
-  index: API.QUIZ_SUBSCRIPTIONS_INDEX,
+  // User purchase ledger endpoint. `/quiz-subscriptions` is not registered
+  // on the admin API and returns 404.
+  index: API.QUIZ_SUBSCRIPTION_BY_USER_INDEX,
   singular: "quiz_subscription",
   collection: "quiz_subscriptions",
 },
@@ -1748,6 +1754,14 @@ const listLoadError = (error) => {
     : detail || "Unable to reach the server.";
 };
 
+const purchaserLoadError = (error) => {
+  const status = error?.response?.status;
+  if (status === 401) return "Admin login/session expired. Please login again.";
+  if (status === 403) return "Admin access required.";
+  if (status === 404) return "No purchasers found.";
+  return listLoadError(error);
+};
+
 const isMissingApiRoute = (error) =>
   [404, 405].includes(error?.response?.status) &&
   (String(error.response?.data?.message || "").toLowerCase().includes("route") ||
@@ -1761,6 +1775,7 @@ const extractRows = (payload) => {
   const paymentRows = [
     payload?.payments?.data, payload?.data?.payments?.data, payload?.payments, payload?.data?.payments,
     payload?.purchasers?.data, payload?.data?.purchasers?.data, payload?.purchasers, payload?.data?.purchasers,
+    payload?.data,
   ].find(Array.isArray);
   if (paymentRows) return paymentRows;
   
@@ -2498,18 +2513,18 @@ if (slug === "payment-history") {
     _rowKey: String(row.payment_id || row.id || `payment-${index}`),
     sr: row.sr || index + 1,
     id: row.payment_id || row.id || "",
-    username: row.user?.name || row.user_name || row.username || "-",
-userEmail: row.user?.email || row.user_email || "-",
+    username: row.user?.name || row.user?.username || row.user_name || row.username || row.name || "-",
+    userEmail: row.user?.email || row.user_email || row.email || "-",
     userId: row.user_id ?? row.user?.id ?? "",
     planId: row.plan_id ?? row.plan?.id ?? "",
     type: typeRaw === "role" ? "Role" : typeRaw === "ads" ? "Ads" : typeRaw === "ecom" ? "Ecom" : typeRaw === "quiz" ? "Quiz" : typeRaw || "-",
-    planTitle: row.plan?.title || row.plan_title || row.planTitle || row.title || "-",
+    planTitle: row.plan?.title || row.plan?.name || row.plan_title || row.plan_name || row.planTitle || row.title || "-",
     credits: row.plan?.credits ?? row.plan?.quiz_count ?? row.credits ?? "-",
     days: row.plan?.days ?? row.days ?? "-",
-    amount: formatMoney(row.amount ?? row.price),
+    amount: formatMoney(row.amount ?? row.total_amount ?? row.price),
     status: statusLabel,          // 👈 FilterBar ka generic `status` filter isi field ko check karta hai
     validityStatus: validityRaw === "active" ? "Active" : validityRaw === "expired" ? "Expired" : "-",
-    purchaseDate: formatDisplayDate(row.purchase_date || row.purchaseDate) || "-",
+    purchaseDate: formatDisplayDate(row.purchase_date || row.purchased_at || row.purchaseDate || row.created_at) || "-",
     startDate: formatDisplayDate(row.start_date || row.startDate) || "-",
     endDate: row.end_date || row.endDate ? formatDisplayDate(row.end_date || row.endDate) : "No expiry",
     razorpayOrderId: row.razorpay_order_id || row.razorpayOrderId || "-",
@@ -3222,13 +3237,28 @@ const loadWalletOrWithdrawalIndex = async (slug, extraParams = {}) => {
     .map(normalizeModuleRow(slug));
 };
 // Payment history + purchasers: all-users list, optional user_id filter, optional plan-wise endpoint
-const loadPaymentModule = async (slug, { userId = "", planId = "" } = {}) => {
+const loadPaymentModule = async (slug, { userId = "", planId = "", status = "", search = "", page = 1 } = {}) => {
   const cfg = moduleApi[slug];
-  const params = { per_page: 100 };
+  const isQuizPurchaser = slug === "quiz-subscription-purchasers";
+  const params = { per_page: isQuizPurchaser ? 20 : 100 };
   if (userId) params.user_id = userId;
+  if (isQuizPurchaser) {
+    params.status = status || "paid";
+    if (search) params.search = search;
+    params.page = page;
+  }
   const url = planId && cfg.planIndex ? endpoint(cfg.planIndex, planId) : cfg.index;
-  const res = await moduleClientForSlug(slug).get(url, { headers: apiHeaders(), params, timeout: 8000 });
-  return extractRows(res.data).map(normalizeModuleRow(slug));
+  const res = await moduleClientForSlug(slug).get(url, {
+    headers: isQuizPurchaser ? { ...apiHeaders(), "Content-Type": "application/json" } : apiHeaders(),
+    params,
+    timeout: 8000,
+  });
+  const rows = extractRows(res.data).map(normalizeModuleRow(slug));
+  if (!isQuizPurchaser) return rows;
+  return {
+    rows,
+    pagination: res.data?.meta || res.data?.pagination || res.data?.data?.meta || {},
+  };
 };
 
 // Quiz attempts (admin): GET /quiz-attempts?per_page=100&page=1
@@ -3344,7 +3374,7 @@ const saveModuleToApi = async (slug, record, mode, currentRow = {}, form) => {
     const config = { headers: apiHeaders(), timeout: 12000 };
     const response = mode === "Add"
       ? await client.post(endpoints.add, payload, config)
-      : await client.put(endpoint(endpoints.update, currentRow), Object.fromEntries(payload), config);
+      : await client.post(endpoint(endpoints.update, currentRow), Object.fromEntries(payload), config);
     const apiRow = extractSavedRow(response.data, slug);
     if (!apiRow?.id) {
       throw new Error("The subscription API did not return the saved plan.");
@@ -4020,6 +4050,7 @@ const FilterBar = ({ filters = [], values, onChange, onReset, slug }) => {
   const hasActiveFilters = Object.values(values || {}).some((value) => String(value || "").trim());
   const statusOptions = slug === "withdrawal" ? ["Pending", "Approved", "Processing", "Paid", "Rejected", "Cancelled"]
   : slug === "quiz-attempts" ? ["Completed", "In Progress"]
+  : slug === "quiz-subscription-purchasers" ? ["paid", "created", "failed", "all"]
   : slug === "profile-update-requests" ? ["Pending", "Approved", "Rejected"]
   : slug === "product-enquiry" ? ["New", "Review", "Closed"]
  : PAYMENT_LIST_SLUGS.includes(slug) ? ["Paid", "Unpaid", "Cancelled", "Failed"]
@@ -4260,6 +4291,17 @@ const ActionButtons = ({ slug, actions, row, onDelete, onStatus, onApprove, onRe
         }}
       >
         <i className="fa fa-eye" />
+      </Link>
+    )}
+    {actions.includes("buyers") && row.id && (
+      <Link
+        to={`/admin/quiz-subscription-purchasers?planId=${encodeURIComponent(row.id)}`}
+        className="btn btn-success shadow btn-xs sharp"
+        title="View Buyers"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <i className="fa fa-users me-1" />
+        <span>View Buyers</span>
       </Link>
     )}
     {actions.includes("update") && (
@@ -4616,15 +4658,20 @@ const RejectReasonModal = ({ show, row, onHide, onConfirm }) => {
 };
 export const ModuleList = ({ slug }) => {
   const config = getConfig(slug);
+  const location = useLocation();
   const navigate = useNavigate();
   const isLiveList = LIVE_API_SLUGS.includes(slug);
+  const isQuizPurchaser = slug === "quiz-subscription-purchasers";
+  const initialPlanId = isQuizPurchaser
+    ? new URLSearchParams(location.search).get("planId") || ""
+    : "";
   const [moduleRows, setModuleRows] = useState(() => isLiveList ? [] : getInstantRows(slug));
   const [filters, setFilters] = useState({
     search: "",
     profileId: "",
     name: "",
     phone: "",
-    status: "",
+    status: isQuizPurchaser ? "paid" : "",
     userType: "",
     subject: "",
     difficulty: "",
@@ -4636,7 +4683,7 @@ export const ModuleList = ({ slug }) => {
     username: "",
        transactionId: "",
     apiUserId: "",
-    apiPlanId: "",
+    apiPlanId: initialPlanId,
     amount: "",
     orderId: "",
     title: "",
@@ -4686,12 +4733,22 @@ export const ModuleList = ({ slug }) => {
   const [imagePreview, setImagePreview] = useState("");
   const [dashboardStats, setDashboardStats] = useState(null);
   const [listResult, setListResult] = useState(null);
+  const [serverPagination, setServerPagination] = useState(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const isPaymentList = PAYMENT_LIST_SLUGS.includes(slug);
   const userIdFilter = isPaymentList || slug === "quiz-attempts" ? String(filters.apiUserId || "").trim() : "";
   const planIdFilter = isPaymentList ? String(filters.apiPlanId || "").trim() : "";
   const enquiryStatus = slug === "product-enquiry" ? ENQ_STATUS_VALUES[filters.status] : undefined;
-  const listRequestKey = JSON.stringify([slug, loadAttempt, userIdFilter, planIdFilter, enquiryStatus]);
+  const listRequestKey = JSON.stringify([
+    slug,
+    loadAttempt,
+    userIdFilter,
+    planIdFilter,
+    enquiryStatus,
+    isQuizPurchaser ? filters.status || "paid" : "",
+    isQuizPurchaser ? filters.search || "" : "",
+    isQuizPurchaser ? page : "",
+  ]);
   const isLoading = isLiveList && listResult?.key !== listRequestKey;
   const loadError = isLiveList && !isLoading ? listResult?.error : "";
   const [toast, setToast] = useState(() => {
@@ -4701,6 +4758,17 @@ export const ModuleList = ({ slug }) => {
     }
     return message || "";
   });
+
+  useEffect(() => {
+    if (!isQuizPurchaser) return;
+    const queryPlanId = new URLSearchParams(location.search).get("planId") || "";
+    setFilters((current) => ({
+      ...current,
+      apiPlanId: queryPlanId,
+      status: current.status || "paid",
+    }));
+    setPage(1);
+  }, [isQuizPurchaser, location.search]);
 
   useEffect(() => {
     const persistedToast = sessionStorage.getItem("moduleToast");
@@ -4725,7 +4793,20 @@ export const ModuleList = ({ slug }) => {
         if (USER_API_SLUGS.includes(slug)) {
           ({ rows, stats } = await loadUsersFromApi(slug));
         } else if (isPaymentList) {
-          rows = await loadPaymentModule(slug, { userId: userIdFilter, planId: planIdFilter });
+          const paymentResult = await loadPaymentModule(slug, {
+            userId: userIdFilter,
+            planId: planIdFilter,
+            status: isQuizPurchaser ? filters.status : "",
+            search: isQuizPurchaser ? filters.search : "",
+            page: isQuizPurchaser ? page : 1,
+          });
+          if (isQuizPurchaser) {
+            rows = paymentResult.rows;
+            setServerPagination(paymentResult.pagination);
+          } else {
+            rows = paymentResult;
+            setServerPagination(null);
+          }
         } else if (slug === "quiz-attempts") {
           rows = (await loadQuizAttemptsModule({ userId: userIdFilter })).filter((row) => row.id);
         } else {
@@ -4745,7 +4826,8 @@ export const ModuleList = ({ slug }) => {
         if (!active) return;
         setModuleRows([]);
         setDashboardStats(null);
-        setListResult({ key: listRequestKey, error: listLoadError(error) });
+        setServerPagination(null);
+        setListResult({ key: listRequestKey, error: isQuizPurchaser ? purchaserLoadError(error) : listLoadError(error) });
       }
     };
 
@@ -4754,7 +4836,7 @@ export const ModuleList = ({ slug }) => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [slug, isLiveList, isPaymentList, userIdFilter, planIdFilter, enquiryStatus, listRequestKey]);
+  }, [slug, isLiveList, isPaymentList, isQuizPurchaser, userIdFilter, planIdFilter, enquiryStatus, filters.status, filters.search, page, listRequestKey]);
 
  const filteredRows = useMemo(() => {
     const sourceRows = isLoading || loadError ? [] : moduleRows;
@@ -4780,14 +4862,14 @@ export const ModuleList = ({ slug }) => {
       if (filters.profileId && !String(row.profileId || "").toLowerCase().includes(filters.profileId.toLowerCase())) return false;
       if (filters.name && !String(row.name || row.username || "").toLowerCase().includes(filters.name.toLowerCase())) return false;
       if (filters.phone && !String(row.phone || row.mobileNumber || "").includes(filters.phone)) return false;
-      if (filters.status) {
+      if (filters.status && !isQuizPurchaser) {
         if (PAYMENT_LIST_SLUGS.includes(slug)) {
           if (normalizePaymentStatus(row.status) !== normalizePaymentStatus(filters.status)) return false;
         } else if (row.status !== filters.status) {
           return false;
         }
       }
-      if (filters.filterStatus) {
+      if (filters.filterStatus && !isQuizPurchaser) {
         if (PAYMENT_LIST_SLUGS.includes(slug)) {
           if (normalizePaymentStatus(row.status) !== normalizePaymentStatus(filters.filterStatus)) return false;
         } else if (row.status !== filters.filterStatus) {
@@ -4805,18 +4887,32 @@ export const ModuleList = ({ slug }) => {
     });
  }, [cardFilter, moduleRows, filters, slug, isLoading, loadError]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredRows.length / 10));
+  const serverTotalPages = Number(
+    serverPagination?.last_page ??
+    serverPagination?.lastPage ??
+    serverPagination?.total_pages ??
+    serverPagination?.totalPages ??
+    0
+  );
+  const totalPages = isQuizPurchaser && serverTotalPages > 0
+    ? serverTotalPages
+    : Math.max(1, Math.ceil(filteredRows.length / (isQuizPurchaser ? 20 : 10)));
   const pageWindowSize = 5;
   const clampedPage = Math.min(Math.max(page, 1), totalPages);
   const windowStart = Math.max(1, Math.min(clampedPage, totalPages - pageWindowSize + 1));
   const paginationPages = Array.from({ length: Math.min(pageWindowSize, totalPages - windowStart + 1) }, (_, index) => windowStart + index);
-  const rows = filteredRows.slice((clampedPage - 1) * 10, clampedPage * 10);
+  const rows = isQuizPurchaser
+    ? filteredRows
+    : filteredRows.slice((clampedPage - 1) * 10, clampedPage * 10);
   const onFilterChange = (name, value) => {
     setFilters((current) => ({ ...current, [name]: value }));
     setPage(1);
   };
   const resetFilters = () => {
-    setFilters((current) => Object.fromEntries(Object.keys(current).map((key) => [key, ""])));
+    setFilters((current) => ({
+      ...Object.fromEntries(Object.keys(current).map((key) => [key, ""])),
+      ...(isQuizPurchaser ? { status: "paid" } : {}),
+    }));
     setPage(1);
   };
   // const openRowView = (row) => {
