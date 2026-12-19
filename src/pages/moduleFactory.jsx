@@ -3559,18 +3559,18 @@ const updateModuleStatusInApi = async (slug, row, status) => {
     ? { headers: buildMultipartHeaders(), timeout: 12000 }
     : { headers: apiHeaders(), timeout: 12000 };
   const targetUrl = endpoints?.status ? endpoint(endpoints.status, row) : endpoint(endpoints.update, row);
-  // ads-subscription: server real PATCH ko 403 deta hai, isliye POST + _method=PATCH (FormData) bhejte hain.
-  const usesJsonPatch = false;
+  // ads-subscription status route expects POST with a JSON body { status: 1 | 0 }.
+  const usesJsonPost = STATUS_ENDPOINT_ZERO_ONE_SLUGS.includes(slug) && Boolean(endpoints?.status);
   const sendStatus = (value, formPayload) =>
-    usesJsonPatch
-      ? client.patch(targetUrl, { status: value }, requestConfig)
+    usesJsonPost
+      ? client.post(targetUrl, { status: value }, requestConfig)
       : client.post(targetUrl, formPayload, requestConfig);
   console.log("STATUS_UPDATE_REQUEST", {
     resource: slug,
     identifier: resolveRecordIdentifier(row),
     endpoint: targetUrl,
-    method: usesJsonPatch ? "PATCH" : "POST",
-    payload: usesJsonPatch ? { status: statusValue } : Object.fromEntries(payload.entries()),
+    method: "POST",
+    payload: usesJsonPost ? { status: statusValue } : Object.fromEntries(payload.entries()),
   });
   // Server ne jo status actually save kiya wo response me aata hai (subscription_plan.status).
   // Agar wo hamare bheje hue status se match nahi karta to success mat dikhao (refresh par wapas badal jata hai).
