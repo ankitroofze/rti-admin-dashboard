@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Modal } from "react-bootstrap";
-import { toast as notify } from "react-toastify";
 import Select from "react-select";
 import swal from "sweetalert";
 import API from "../api/api";
@@ -306,10 +305,14 @@ const roleLabelById = subscriptionRoles.reduce((map, label, index) => {
   return map;
 }, {});
 
+// ✅ NAYA — Premium ek "open" plan hai: isme koi role_id backend ko nahi jayega,
+// isliye ye plan sabhi users ko dikhega aur checkout pe sabhi seats open honge.
 const OPEN_ROLE_LABEL = "Premium (All Roles - Open)";
 const subscriptionRoleOptions = [...subscriptionRoles, OPEN_ROLE_LABEL];
 
-// The legacy API uses role ID 0 for open Premium plans.
+// ✅ FIX — Backend ab role_id ko "required" maang raha hai, isliye Premium (open) plan me bhi role_id bhejna zaroori hai.
+// Premium = koi specific role nahi -> 0 (subscription-seats me bhi Premium/Open ke liye 0 hi use hota hai).
+// Agar backend ne Premium ke liye koi alag id rakhi ho to sirf yahi value badal do.
 const PREMIUM_ROLE_ID = "0";
 
 // ✅ NAYA — Plan ab LEVEL se banta hai (location se nahi). Admin ek role ka plan ek hi baar banayega.
@@ -568,7 +571,6 @@ const moduleConfig = {
       ["sr", "Sr.No"],
       ["id", "ID"],
       ["title", "Title"],
-      ["mediaFile", "Media"],
       ["author", "Author"],
       ["status", "Status"],
       ["category", "Category"],
@@ -641,9 +643,9 @@ details: ["title", "role", "levelLabel", "price", "offerPrice", "credits", "days
     add: false,
     filters: ["search", "status"],
     rows: [],
-    columns: [["sr", "Sr.No"], ["username", "User Name"], ["userEmail", "Email"], ["userId", "User ID"], ["planTitle", "Plan Title"], ["amount", "Amount"], ["status", "Payment Status"], ["razorpayPaymentId", "Razorpay Payment ID"], ["purchaseDate", "Purchase Date"]],
+    columns: [["sr", "Sr.No"], ["username", "User"], ["planTitle", "Plan"], ["credits", "Quiz Count"], ["amount", "Amount"], ["status", "Payment Status"], ["purchaseDate", "Purchase Date"], ["endDate", "Expiry"]],
     actions: ["view"],
-    details: ["id", "username", "userEmail", "userId", "planTitle", "credits", "days", "amount", "status", "purchaseDate", "startDate", "endDate", "validityStatus", "razorpayOrderId", "razorpayPaymentId", "failureReason"],
+    details: ["id", "username", "userEmail", "planTitle", "credits", "days", "amount", "status", "purchaseDate", "startDate", "endDate", "validityStatus", "razorpayOrderId", "razorpayPaymentId", "failureReason"],
   },
 
 
@@ -1009,7 +1011,7 @@ details: ["title", "role", "levelLabel", "price", "offerPrice", "credits", "days
     ["offerPrice", "Offer Price"],
     ["status", "Status"],
   ],
-  actions: ["view", "update", "status", "delete", "buyers"],
+  actions: ["view", "update", "status", "delete"],
   details: ["id", "title", "description", "quiz_count", "days", "price", "offerPrice", "status", "createdAt"],
   form: "quizSubscriptionCreate",
 },
@@ -1370,10 +1372,7 @@ const normalizePaymentStatus = (value, fallback) => {
   if (v === "failed" || v === "fail" || v === "error" || v === "rejected") {
     return "Failed";
   }
-  if (v === "created") {
-    return "Created";
-  }
-  if (v === "unpaid" || v === "pending" || v === "initiated" || v === "0" || v === "inactive") {
+  if (v === "unpaid" || v === "pending" || v === "created" || v === "initiated" || v === "0" || v === "inactive") {
     return "Unpaid";
   }
   if (v === "refunded") {
@@ -1387,7 +1386,6 @@ const paymentStatusBadge = (status) => {
   const map = {
     Paid: "success",
     Unpaid: "warning",
-    Created: "warning",
     Cancelled: "secondary",
     Failed: "danger",
     Refunded: "info",
@@ -1421,7 +1419,7 @@ const MODULE_API_SLUGS = [
   "reports-product-enquiry", "reports-user-wise", "reports-subscription", "reports-ads-view",
   "advertisement", "wallets", "withdrawal", "offices-addresses",
   "news-notification", "contact-us", "ads-view-tracking",
-  "quiz-subscription-create", "quiz-attempts",
+  "quiz-subscription-create", "quiz-subscription-by-user", "quiz-attempts",
   "question-bank",
   "network",                    // ✅ FIX: pehle missing tha, isliye fetch effect chalta hi nahi tha
   "user-follows", "user-blocks", "profile-update-requests", // ✅ NAYA — Admin RTI live APIs
@@ -1506,9 +1504,7 @@ const moduleApi = {
   collection: "plans",
 },
 "quiz-subscription-by-user": {
-  // User purchase ledger endpoint. `/quiz-subscriptions` is not registered
-  // on the admin API and returns 404.
-  index: API.QUIZ_SUBSCRIPTION_BY_USER_INDEX,
+  index: API.QUIZ_SUBSCRIPTIONS_INDEX,
   singular: "quiz_subscription",
   collection: "quiz_subscriptions",
 },
@@ -1571,8 +1567,8 @@ const moduleApi = {
   delete: API.SUBSCRIPTION_PLAN_DELETE,
   status: API.SUBSCRIPTION_PLAN_STATUS,
   restore: API.SUBSCRIPTION_PLAN_RESTORE,
-  singular: "role_subscription_plan",
-  collection: "role_subscription_plans",
+  singular: "subscription_plan",
+  collection: "subscription_plans",
 },
 "ecom-buy": {
   index: API.ECOM_BUY_INDEX,
@@ -1743,25 +1739,6 @@ const apiMessage = (errorOrResponse, fallback = "Something went wrong") => {
   return fallback;
 };
 
-const listLoadError = (error) => {
-  if (["ECONNABORTED", "ETIMEDOUT"].includes(error.code)) {
-    return "The server took too long to respond.";
-  }
-  const status = error.response?.status;
-  const detail = error.response?.data?.message || error.message;
-  return status
-    ? `Unable to load data (HTTP ${status}).${detail ? ` ${detail}` : ""}`
-    : detail || "Unable to reach the server.";
-};
-
-const purchaserLoadError = (error) => {
-  const status = error?.response?.status;
-  if (status === 401) return "Admin login/session expired. Please login again.";
-  if (status === 403) return "Admin access required.";
-  if (status === 404) return "No purchasers found.";
-  return listLoadError(error);
-};
-
 const isMissingApiRoute = (error) =>
   [404, 405].includes(error?.response?.status) &&
   (String(error.response?.data?.message || "").toLowerCase().includes("route") ||
@@ -1775,7 +1752,6 @@ const extractRows = (payload) => {
   const paymentRows = [
     payload?.payments?.data, payload?.data?.payments?.data, payload?.payments, payload?.data?.payments,
     payload?.purchasers?.data, payload?.data?.purchasers?.data, payload?.purchasers, payload?.data?.purchasers,
-    payload?.data,
   ].find(Array.isArray);
   if (paymentRows) return paymentRows;
   
@@ -1891,74 +1867,12 @@ const normalizeStatusValue = (value) => {
   if (["active", "approved", "paid", "true", "1"].includes(normalized)) return 1;
   return 0;
 };
-const storageApiBase = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_PROXY_TARGET || "/";
-const storageOrigin = new URL(storageApiBase, window.location.origin).origin;
-
-const absoluteStorageUrl = (value) => {
-  if (typeof value !== "string" || !value.trim()) return "";
-  const path = value.trim();
-  if (/^(https?:\/\/|blob:|data:(?:image|video)\/)/i.test(path)) return URL.canParse(path) ? path : "";
-  if (path.startsWith("//")) return new URL(path, storageOrigin).href;
-  if (path.startsWith("/")) return new URL(path, storageOrigin).href;
-  return new URL(path.startsWith("storage/") ? `/${path}` : `/storage/${path}`, storageOrigin).href;
-};
-
-// ---- media helpers (ads / enquiry) ----
-const MEDIA_EXT_RE = /\.(jpe?g|png|gif|webp|avif|bmp|svg|mp4|webm|ogg|mov|avi|pdf)(?:[?#]|$)/i;
-const mediaItemToUrl = (item) => {
-  if (!item) return "";
-  if (typeof item === "string") return absoluteStorageUrl(item);
-  if (typeof item === "object") {
-    return absoluteStorageUrl(item.url || item.image_url || item.image || item.media_url || item.media || item.path || item.file || item.file_path || "");
-  }
-  return "";
-};
-const toMediaList = (value) => {
-  if (!value) return [];
-  if (typeof value === "string") {
-    const t = value.trim();
-    if (t.startsWith("[")) {
-      try { return toMediaList(JSON.parse(t)); } catch { /* ignore */ }
-    }
-    const u = absoluteStorageUrl(t);
-    return u ? [u] : [];
-  }
-  if (Array.isArray(value)) return value.map(mediaItemToUrl).filter(Boolean);
-  const u = mediaItemToUrl(value);
-  return u ? [u] : [];
-};
-// Row me kisi bhi key me media/file/image ka URL ho to dhundh nikalta hai
-const findAnyMediaInRow = (row, depth = 0) => {
-  if (!row || typeof row !== "object" || depth > 2) return [];
-  const found = [];
-  Object.entries(row).forEach(([key, value]) => {
-    if (/^(user|subscription|plan|ads_subscription)$/i.test(key)) return;
-    if (typeof value === "string" && value && (MEDIA_EXT_RE.test(value) || (/(image|img|media|file|banner|photo|thumbnail|attachment)/i.test(key) && !/(type|id|name|count)$/i.test(key)))) {
-      found.push(...toMediaList(value));
-    } else if (Array.isArray(value) && /(image|img|media|file|banner|photo|attachment)/i.test(key)) {
-      found.push(...toMediaList(value));
-    } else if (value && typeof value === "object" && !Array.isArray(value) && /(image|media|file|banner|attachment|ads_detail|ad)$/i.test(key)) {
-      found.push(...findAnyMediaInRow(value, depth + 1));
-    }
-  });
-  return found;
-};
-const mediaFileNameFromUrl = (url) => {
-  try { return decodeURIComponent(new URL(url).pathname.split("/").filter(Boolean).pop() || ""); } catch { return ""; }
-};
-
-const profilePhotoSources = (row) => {
-  const fields = [row.profile_image_url, row.profileImageUrl, row.profile_image, row.profileImage,
-    row.profile_photo_url, row.profile_photo, row.avatar_url, row.avatar, row.photo_url, row.photo,
-    row.image_url, row.image];
-  const urls = fields.filter((value) => value && value !== profile).map(absoluteStorageUrl).filter(Boolean);
-  const configuredUrls = urls.flatMap((url) => {
-    if (!/^https?:\/\//i.test(url)) return [url];
-    const { origin, pathname, search } = new URL(url);
-    if (origin === storageOrigin || !pathname.startsWith("/storage/")) return [url];
-    return [`${storageOrigin}${pathname}${search}`, url];
-  });
-  return [...new Set([...configuredUrls, profile])];
+const STORAGE_BASE = "https://189.72.144.238/storage/";
+const absoluteStorageUrl = (path) => {
+  const value = String(path || "").trim();
+  if (!value) return "";
+  if (/^(https?:|data:|blob:|\/)/i.test(value)) return value;
+  return STORAGE_BASE + value.replace(/^\/+/, "");
 };
 const resolveLocationValue = (value, key) => {
   if (value && typeof value === "object") {
@@ -1981,7 +1895,7 @@ const isStaticDummyRow = (row = {}) => {
 };
 
 const normalizeUserRow = (row = {}, index = 0) => {
-  const [image] = profilePhotoSources(row);
+ const image = absoluteStorageUrl(row.profile_image_url || row.profileImageUrl) || absoluteStorageUrl(row.image) || absoluteStorageUrl(row.profile_image || row.profileImage || row.avatar || row.photo) || profile;
   const rawName = row.name || row.full_name || row.fullName || row.username || row.title || "User";
   // const firstname = row.firstname || row.first_name || row.firstName || rawName;
   // const lastname = row.lastname || row.last_name || row.lastName || "";
@@ -2230,7 +2144,6 @@ const normalizeModuleRow = (slug) => (row = {}, index = 0) => {
     const status = normalized === "pending" ? "Pending"
       : ["1", "active", "approved"].includes(normalized) ? "Active"
       : "Inactive";
-    const images = Array.isArray(row.images) ? row.images.map(absoluteStorageUrl).filter(Boolean) : [];
 
     return {
       ...row,
@@ -2241,8 +2154,7 @@ const normalizeModuleRow = (slug) => (row = {}, index = 0) => {
       author,
       category: row.report_type || row.category || "",
       mediaFile: row.media_file || row.mediaFile || "",
-      images,
-      mediaFileUrl: absoluteStorageUrl(row.media || row.media_url || row.mediaFileUrl || row.media_file_url || row.media_file) || images[0] || "",
+      mediaFileUrl: row.media_url || row.mediaFileUrl || "",
       status,
       createdAt: formatDisplayDate(row.created_at) || "",
       createdDate: formatDisplayDate(row.created_at) || "",
@@ -2253,8 +2165,7 @@ const normalizeModuleRow = (slug) => (row = {}, index = 0) => {
   }
   if (slug === "subscription-plan") {
     const roleIdRaw = row.role_id ?? row.roleId ?? "";
-    const isPremium = (row.plan_type ?? row.planType) === "premium" || String(roleIdRaw) === PREMIUM_ROLE_ID;
-    const baseRoleLabel = isPremium ? "" : roleLabelById[Number(roleIdRaw)] || "";
+    const baseRoleLabel = roleIdRaw ? (roleLabelById[Number(roleIdRaw)] || roleLabelById[roleIdRaw] || "") : "";
     const roleLabel = baseRoleLabel || OPEN_ROLE_LABEL;
     const planLevel = baseRoleLabel
       ? (fromLocationLevelValue(row.location_level ?? row.locationLevel) || getLevelFromRoleId(roleIdRaw))
@@ -2269,10 +2180,10 @@ const normalizeModuleRow = (slug) => (row = {}, index = 0) => {
     title: row.title || `Plan #${row.id || index + 1}`,   // 👈 sirf actual title, roleLabel fallback hata do
     level: planLevel,
     levelLabel: baseRoleLabel ? (planLevel || "National") : "All Levels (Premium)",
-    price: row.price ?? "",
-    offerPrice: row.offer_price ?? row.offerPrice ?? "",
-    credits: row.credits ?? "",
-    days: row.days ?? "",
+    price: row.price || "",
+    offerPrice: row.offer_price || row.offerPrice || "",
+    credits: row.credits || "",
+    days: row.days || "",
     // ✅ hide_ads (true => is plan ke active purchaser ko ads nahi dikhte)
     hide_ads: toBoolFlag(row.hide_ads ?? row.hideAds),
     hideAds: toBoolFlag(row.hide_ads ?? row.hideAds) ? "Yes" : "No",
@@ -2416,43 +2327,25 @@ if (slug === "network") {
 }
 
 if (slug === "product-enquiry") {
-  const customerName = [row.first_name, row.last_name].filter(Boolean).join(" ").trim()
-    || row.customer_name || row.user_name || row.name
-    || [row.user?.firstname, row.user?.lastname].filter(Boolean).join(" ").trim();
-  const enqType = String(row.type || "ecom").toLowerCase();
-  const related = row.ecom || row.ads || row.ad || row.ads_detail || row.product || {};
-  // Product name: API ke response me product_name / ecom.product_name aata hai
-  const realProductName = row.product_name
-    || related.product_name || related.title || related.name
-    || row.ads_title || row.title || "";
-  const fallbackProductName = row.ecom_id ? `${enqType === "ads" ? "Ad" : "Product"} #${row.ecom_id}` : "";
-  // Product images: product_images[] -> ecom.images[] -> ecom.image -> product_image -> image
-  const productImages = [...new Set([
-    ...toMediaList(row.product_images),
-    ...toMediaList(related.images),
-    ...toMediaList(related.image),
-    ...toMediaList(row.product_image),
-    ...toMediaList(row.image),
-  ])];
+  const customerName = [row.first_name, row.last_name].filter(Boolean).join(" ").trim();
   return {
     ...row,
     _rowKey: String(row.id || `enquiry-${index}`),
     sr: row.sr || index + 1,
     id: row.id || "",
     user_id: row.user_id || "",
-    productName: realProductName || fallbackProductName,
+    productName: row.type ? `${row.type === "ads" ? "Ad" : "Product"} #${row.ecom_id}` : `#${row.ecom_id || ""}`,
     customerName: customerName || "-",
     ownerName: row.owner_name || "-",
-    mobileNumber: row.contact || row.mobile_number || related.conatct || related.contact || "",
+    mobileNumber: row.contact || row.mobile_number || "",
     email: row.email || "",
-    productImage: productImages[0] || "",
-    productImages,
+    productImage: row.product_image || row.image || "",
     message: row.message || "",
     dateTime: formatDisplayDate(row.created_at) || "",
     date: formatDisplayDate(row.created_at) || "",
     // type: ads | ecom   ,  enq_status: 1 New / 2 Review / 3 Closed
-    type: enqType,
-    typeLabel: enqType === "ads" ? "Ads" : "Ecom",
+    type: String(row.type || "ecom").toLowerCase(),
+    typeLabel: String(row.type || "ecom").toLowerCase() === "ads" ? "Ads" : "Ecom",
     enq_status: Number(row.enq_status ?? 1) || 1,
     enq_status_label: enqStatusLabel(row.enq_status, row.enq_status_label),
     status: enqStatusLabel(row.enq_status, row.enq_status_label),
@@ -2513,18 +2406,18 @@ if (slug === "payment-history") {
     _rowKey: String(row.payment_id || row.id || `payment-${index}`),
     sr: row.sr || index + 1,
     id: row.payment_id || row.id || "",
-    username: row.user?.name || row.user?.username || row.user_name || row.username || row.name || "-",
-    userEmail: row.user?.email || row.user_email || row.email || "-",
+    username: row.user?.name || row.user_name || row.username || "-",
+userEmail: row.user?.email || row.user_email || "-",
     userId: row.user_id ?? row.user?.id ?? "",
     planId: row.plan_id ?? row.plan?.id ?? "",
     type: typeRaw === "role" ? "Role" : typeRaw === "ads" ? "Ads" : typeRaw === "ecom" ? "Ecom" : typeRaw === "quiz" ? "Quiz" : typeRaw || "-",
-    planTitle: row.plan?.title || row.plan?.name || row.plan_title || row.plan_name || row.planTitle || row.title || "-",
+    planTitle: row.plan?.title || row.plan_title || row.planTitle || row.title || "-",
     credits: row.plan?.credits ?? row.plan?.quiz_count ?? row.credits ?? "-",
     days: row.plan?.days ?? row.days ?? "-",
-    amount: formatMoney(row.amount ?? row.total_amount ?? row.price),
+    amount: formatMoney(row.amount ?? row.price),
     status: statusLabel,          // 👈 FilterBar ka generic `status` filter isi field ko check karta hai
     validityStatus: validityRaw === "active" ? "Active" : validityRaw === "expired" ? "Expired" : "-",
-    purchaseDate: formatDisplayDate(row.purchase_date || row.purchased_at || row.purchaseDate || row.created_at) || "-",
+    purchaseDate: formatDisplayDate(row.purchase_date || row.purchaseDate) || "-",
     startDate: formatDisplayDate(row.start_date || row.startDate) || "-",
     endDate: row.end_date || row.endDate ? formatDisplayDate(row.end_date || row.endDate) : "No expiry",
     razorpayOrderId: row.razorpay_order_id || row.razorpayOrderId || "-",
@@ -2546,23 +2439,8 @@ if (slug === "reports-ads-view") {
   };
 }
 if (slug === "ads-management") {
+  console.log("ADS_MANAGEMENT_RAW_ROW", row); // 👈 TEMP — console khol ke real field names check kar, baad me hata dena
   const fallbackUserName = [row.user?.firstname, row.user?.lastname].filter(Boolean).join(" ").trim();
-  const adsMediaList = [...new Set([
-    ...toMediaList(row.image),
-    ...toMediaList(row.images),
-    ...toMediaList(row.image_url),
-    ...toMediaList(row.media),
-    ...toMediaList(row.media_url),
-    ...toMediaList(row.media_file),
-    ...toMediaList(row.mediaFile),
-    ...toMediaList(row.mediaFileUrl),
-    ...toMediaList(row.file),
-    ...toMediaList(row.ads_image),
-    ...toMediaList(row.ad_image),
-    ...toMediaList(row.banner),
-    ...toMediaList(row.attachment),
-    ...findAnyMediaInRow(row),
-  ])];
   return {
     ...row,
     _rowKey: String(row.id || row.ads_id || `ads-detail-${index}`),
@@ -2583,10 +2461,8 @@ if (slug === "ads-management") {
     endDate: formatDisplayDate(row.end_date || row.endDate) || "",
     adsDescription: row.description || row.ads_description || row.adsDescription || "",
     description: row.description || row.ads_description || row.adsDescription || "",
-    mediaFile: adsMediaList[0] ? (mediaFileNameFromUrl(adsMediaList[0]) || "View Media") : "",
-    mediaFileUrl: adsMediaList[0] || "",
-    images: adsMediaList,
-    media_type: row.media_type ?? (adsMediaList[0] && /\.(mp4|webm|ogg|mov|avi)(?:[?#]|$)/i.test(adsMediaList[0]) ? 2 : 1),
+      mediaFile: row.image || row.media_file || row.mediaFile || row.file || "",
+    mediaFileUrl: row.image || row.image_url || row.media_url || row.mediaFileUrl || "",
     createdAt: formatDisplayDate(row.createdAt || row.created_at) || "",
     updatedAt: formatDisplayDate(row.updatedAt || row.updated_at) || "",
     isDeleted: Number(row.is_deleted) === 1,
@@ -2737,8 +2613,18 @@ if (slug === "wallets") {
   const u = row.user && typeof row.user === "object" ? row.user : {};
   const walletUserId = row.user_id ?? row.userId ?? u.id ?? "";
   const frozen = row.is_frozen === true || Number(row.is_frozen) === 1;
-  const userStatus = u.status ?? row.user_status ?? row.userStatus ?? row.status;
-  const isInactive = normalizeStatus(userStatus) === "Inactive";
+  let userStatus = "";
+  if (walletUserId) {
+    const userProfiles = getStoredRows("user-profile");
+    const matchedUser = userProfiles.find((usr) => String(usr.id || usr.userId || usr.user_id || "") === String(walletUserId));
+    if (matchedUser && matchedUser.status) {
+      userStatus = matchedUser.status;
+    }
+  }
+  if (!userStatus) {
+    userStatus = u.status || row.user_status || row.userStatus || row.status || "Active";
+  }
+  const isInactive = String(userStatus).trim().toLowerCase() === "inactive" || String(row.status || "").trim().toLowerCase() === "inactive";
   const finalStatus = frozen ? "Frozen" : isInactive ? "Inactive" : "Active";
   return {
     ...row,
@@ -2848,12 +2734,8 @@ if (slug === "profile-update-requests") {
   };
 };
 const dashboardStatsFromPayload = (payload) => {
-  const sources = [payload?.stats, payload?.data?.stats, payload?.counts, payload?.data?.counts, payload?.data, payload];
-  const get = (...paths) => sources
-    .flatMap((source) => paths.map((path) => readPath(source, path)))
-    .filter((value) => typeof value === "number" || (typeof value === "string" && value.trim()))
-    .map(Number)
-    .find((value) => Number.isInteger(value) && value >= 0);
+  const stats = payload?.stats || payload?.data?.stats || payload?.counts || payload?.data?.counts || payload?.data || {};
+  const get = (...paths) => paths.map((path) => readPath(stats, path)).find((value) => value !== undefined && value !== null);
   return {
     all: get("total_users", "totalUsers", "users", "total") ?? null,
     premium: get("premium_users", "premiumUsers", "premium") ?? null,
@@ -2903,28 +2785,10 @@ const userPayloadFromRecord = (record = {}, form = null) => {
   return payload;
 };
 
-const extractUserRows = (payload) => [
-  payload?.users?.data, payload?.data?.users?.data,
-  payload?.users, payload?.data?.users,
-  payload?.data?.data, payload?.data, payload,
-].find(Array.isArray);
-
-const fetchUserList = async () => {
-  const response = await apiClient.get(API.USERS, { headers: apiHeaders() });
-  const rows = extractUserRows(response.data);
-  if (!rows) throw new Error("The users API returned an unexpected response.");
-  return rows;
-};
-
 const loadUsersFromApi = async (slug) => {
   if (slug === "dashboard") {
-    let payload;
-    try {
-      const response = await apiClient.get(API.DASHBOARD, { headers: apiHeaders() });
-      payload = response.data;
-    } catch (error) {
-      if ([401, 419].includes(error.response?.status)) throw error;
-    }
+    const dashboardResponse = await apiClient.get(API.DASHBOARD, { headers: apiHeaders(), timeout: 12000 });
+    const payload = dashboardResponse.data;
     const rootPlans = [
       payload?.subscription_plans,
       payload?.data?.subscription_plans,
@@ -2949,7 +2813,11 @@ const loadUsersFromApi = async (slug) => {
       });
     }
 
-    const rawUsers = extractUserRows(payload) ?? await fetchUserList();
+    let rawUsers = extractRows(payload);
+    if (!rawUsers.length) {
+      const usersResponse = await apiClient.get(API.USERS, { headers: apiHeaders(), timeout: 12000 });
+      rawUsers = extractRows(usersResponse.data);
+    }
 
     const rows = rawUsers.map((userRow, index) => {
       const uId = String(userRow.id || userRow.user_id || userRow.userId || "");
@@ -2962,7 +2830,8 @@ const loadUsersFromApi = async (slug) => {
 
     return { rows, stats: dashboardStatsFromPayload(payload) };
   }
-  return { rows: (await fetchUserList()).map(normalizeUserRow), stats: null };
+  const response = await apiClient.get(API.USERS, { headers: apiHeaders(), timeout: 12000 });
+  return { rows: extractRows(response.data).map(normalizeUserRow), stats: null };
 };
 
 const saveUserToApi = async (record, mode, currentRow = {}, form = null) => {
@@ -2993,15 +2862,9 @@ const saveUserToApi = async (record, mode, currentRow = {}, form = null) => {
     const apiImg = apiRow?.profile_image_url || apiRow?.profile_image || apiRow?.image;
     const oldImg = currentRow?.profile_image_url || currentRow?.profile_image || currentRow?.image;
     if (apiImg && apiImg !== oldImg) {
-      mergedRow.profile_image_url = apiRow.profile_image_url || "";
-      mergedRow.profileImageUrl = apiRow.profileImageUrl || "";
       mergedRow.image = absoluteStorageUrl(apiImg);
-      mergedRow.profile_image = apiRow.profile_image || apiImg;
+      mergedRow.profile_image = apiImg;
     } else if (selectedImg) {
-      if (selectedImg !== oldImg) {
-        mergedRow.profile_image_url = "";
-        mergedRow.profileImageUrl = "";
-      }
       mergedRow.image = selectedImg;
       mergedRow.profile_image = selectedImg;
     }
@@ -3027,9 +2890,17 @@ const deleteUserFromApi = (row) => {
 };
 
 const updateUserStatusInApi = async (row, status) => {
-  return apiClient.post(endpoint(API.USERS_STATUS, row), {
-    status: normalizeStatusValue(status),
-  }, { headers: apiHeaders(), timeout: 12000 });
+  const payload = new FormData();
+  payload.append("status", normalizeStatusValue(status));
+  payload.append("_method", "PUT");
+  console.log("STATUS_UPDATE_REQUEST", {
+    resource: "users",
+    identifier: String(row?.id || row?.userId || row?.profileId || rowKey(row) || ""),
+    endpoint: endpoint(API.USERS_STATUS, row),
+    method: "POST",
+    payload: Object.fromEntries(payload.entries()),
+  });
+  return apiClient.post(endpoint(API.USERS_STATUS, row), payload, { headers: apiHeaders(), timeout: 12000 });
 };
 
 
@@ -3059,23 +2930,18 @@ append("tittle", record.title);
   append("description", record.description);
   append("created_at", toDateInputValue(record.createdAt));
   const mediaFile = formData.get("media-file");
-  if (mediaFile instanceof File && mediaFile.size) {
-    const isVideo = mediaFile.type.startsWith("video/") || /\.(mp4|mov|avi)$/i.test(mediaFile.name);
-    const isPdf = mediaFile.type === "application/pdf" || /\.pdf$/i.test(mediaFile.name);
-    append("media_type", isVideo ? 2 : isPdf ? 3 : 1);
-    append("media", mediaFile);
-  }
+  if (mediaFile instanceof File && mediaFile.size) append("media_file", mediaFile);
   console.log("MODULE_FORM_DATA", Object.fromEntries(payload.entries()));
   return payload;
 }
 
 if (slug === "subscription-plan") {
   append("title", record.title);
-  payload.append("description", record.description ?? "");
+  append("description", record.description);
   append("credits", record.credits);
   append("days", parseInt(record.days, 10) || 0);
   append("price", record.price);
-  payload.append("offer_price", record.offerPrice ?? "");
+  append("offer_price", record.offerPrice || record.offer_price);
   append("status", normalizeStatusValue(record.status));
   // ✅ hide_ads boolean (create + update dono me; OFF => "0" bhejna zaroori hai taaki DB me false save ho)
   payload.append("hide_ads", toBoolFlag(record.hideAds ?? record.hide_ads) ? "1" : "0");
@@ -3179,10 +3045,7 @@ append("status", normalizeStatusValue(record.status));
 
 const extractSavedRow = (payload, slug) => {
   const singular = moduleApi[slug]?.singular || (slug === "news" ? "news" : "quiz");
-  const legacyPlan = slug === "subscription-plan"
-    ? payload?.subscription_plan || payload?.data?.subscription_plan
-    : undefined;
-  return payload?.[singular] || payload?.data?.[singular] || legacyPlan || payload?.data?.record || payload?.record || payload?.data || payload;
+  return payload?.[singular] || payload?.data?.[singular] || payload?.data?.record || payload?.record || payload?.data || payload;
 };
 
 // Wallet and withdrawal endpoints require user_id; rows for all users are merged client-side.
@@ -3229,36 +3092,18 @@ const loadWalletOrWithdrawalIndex = async (slug, extraParams = {}) => {
       return extractRows(res.data).map((row) => ({ user_id: u.id, user: row.user || userInfo, ...row }));
     })
   );
-  if (settledAll.every((result) => result.status === "rejected")) {
-    throw settledAll[0].reason;
-  }
   return settledAll
     .flatMap((r) => (r.status === "fulfilled" ? r.value : []))
     .map(normalizeModuleRow(slug));
 };
 // Payment history + purchasers: all-users list, optional user_id filter, optional plan-wise endpoint
-const loadPaymentModule = async (slug, { userId = "", planId = "", status = "", search = "", page = 1 } = {}) => {
+const loadPaymentModule = async (slug, { userId = "", planId = "" } = {}) => {
   const cfg = moduleApi[slug];
-  const isQuizPurchaser = slug === "quiz-subscription-purchasers";
-  const params = { per_page: isQuizPurchaser ? 20 : 100 };
+  const params = { per_page: 100 };
   if (userId) params.user_id = userId;
-  if (isQuizPurchaser) {
-    params.status = status || "paid";
-    if (search) params.search = search;
-    params.page = page;
-  }
   const url = planId && cfg.planIndex ? endpoint(cfg.planIndex, planId) : cfg.index;
-  const res = await moduleClientForSlug(slug).get(url, {
-    headers: isQuizPurchaser ? { ...apiHeaders(), "Content-Type": "application/json" } : apiHeaders(),
-    params,
-    timeout: 8000,
-  });
-  const rows = extractRows(res.data).map(normalizeModuleRow(slug));
-  if (!isQuizPurchaser) return rows;
-  return {
-    rows,
-    pagination: res.data?.meta || res.data?.pagination || res.data?.data?.meta || {},
-  };
+  const res = await moduleClientForSlug(slug).get(url, { headers: apiHeaders(), params, timeout: 8000 });
+  return extractRows(res.data).map(normalizeModuleRow(slug));
 };
 
 // Quiz attempts (admin): GET /quiz-attempts?per_page=100&page=1
@@ -3368,22 +3213,12 @@ const saveModuleToApi = async (slug, record, mode, currentRow = {}, form) => {
     console.warn(`No API configuration found for slug: ${slug}, saving locally only`);
     return normalizeModuleRow(slug)({ ...record, _local: true });
   }
+  if (!endpoints) return record;
   const payload = modulePayloadFromForm(slug, record, form);
-  const client = moduleClientForSlug(slug);
-  if (slug === "subscription-plan") {
-    const config = { headers: apiHeaders(), timeout: 12000 };
-    const response = mode === "Add"
-      ? await client.post(endpoints.add, payload, config)
-      : await client.post(endpoint(endpoints.update, currentRow), Object.fromEntries(payload), config);
-    const apiRow = extractSavedRow(response.data, slug);
-    if (!apiRow?.id) {
-      throw new Error("The subscription API did not return the saved plan.");
-    }
-    return normalizeModuleRow(slug)(apiRow);
-  }
   const requestPayload = new FormData();
   payload.forEach((value, key) => requestPayload.append(key, value));
   if (mode !== "Add") requestPayload.append("_method", "PUT");
+  const client = moduleClientForSlug(slug);
  const requestConfig = (slug === "news" || slug === "ads-management")
   ? { headers: buildMultipartHeaders(), timeout: 12000 }
   : { headers: apiHeaders(), timeout: 12000 };
@@ -3548,8 +3383,7 @@ const updateModuleStatusInApi = async (slug, row, status) => {
   const buildStatusPayload = (value) => {
     const payload = new FormData();
     payload.append("status", value);
-    // ads-subscription: server PATCH par 403 deta hai, isliye payload me bhi _method=POST bhejte hain
-    payload.append("_method", STATUS_ENDPOINT_ZERO_ONE_SLUGS.includes(slug) ? "POST" : "PATCH");
+    payload.append("_method", "PATCH");
     return payload;
   };
   const statusValue = resolveStatusRequestValue(slug, status);
@@ -4050,7 +3884,6 @@ const FilterBar = ({ filters = [], values, onChange, onReset, slug }) => {
   const hasActiveFilters = Object.values(values || {}).some((value) => String(value || "").trim());
   const statusOptions = slug === "withdrawal" ? ["Pending", "Approved", "Processing", "Paid", "Rejected", "Cancelled"]
   : slug === "quiz-attempts" ? ["Completed", "In Progress"]
-  : slug === "quiz-subscription-purchasers" ? ["paid", "created", "failed", "all"]
   : slug === "profile-update-requests" ? ["Pending", "Approved", "Rejected"]
   : slug === "product-enquiry" ? ["New", "Review", "Closed"]
  : PAYMENT_LIST_SLUGS.includes(slug) ? ["Paid", "Unpaid", "Cancelled", "Failed"]
@@ -4293,17 +4126,6 @@ const ActionButtons = ({ slug, actions, row, onDelete, onStatus, onApprove, onRe
         <i className="fa fa-eye" />
       </Link>
     )}
-    {actions.includes("buyers") && row.id && (
-      <Link
-        to={`/admin/quiz-subscription-purchasers?planId=${encodeURIComponent(row.id)}`}
-        className="btn btn-success shadow btn-xs sharp"
-        title="View Buyers"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <i className="fa fa-users me-1" />
-        <span>View Buyers</span>
-      </Link>
-    )}
     {actions.includes("update") && (
       <Link
         to={`/admin/${linkSlug}/update`}
@@ -4365,42 +4187,9 @@ const ActionButtons = ({ slug, actions, row, onDelete, onStatus, onApprove, onRe
   </div>
 );
 };
-const ProfilePhoto = ({ row, name = row.name || row.username || "Profile", size = 38, onImage }) => {
-  const [failed, setFailed] = useState([]);
-  const src = profilePhotoSources(row).find((url) => !failed.includes(url)) || profile;
-  const photo = (
-    <img
-      src={src}
-      alt={name}
-      width={size}
-      height={size}
-      className="rounded-circle rti-profile-photo"
-      onError={() => {
-        if (src !== profile) setFailed((urls) => [...urls, src]);
-      }}
-    />
-  );
-  if (!onImage) return photo;
-  return (
-    <button type="button" className="rti-image-button" aria-label={`View photo of ${name}`} onClick={(event) => {
-      event.stopPropagation();
-      onImage(src);
-    }}>
-      {photo}
-    </button>
-  );
-};
-
 const CellValue = ({ field, row, slug, onImage, onEnquiryStatus, enquiryBusyId }) => {
-  if (slug === "news" && field === "mediaFile") {
-    return (
-      <div onClick={(event) => event.stopPropagation()}>
-        <NewsMediaPreview row={row} compact onImage={onImage} />
-      </div>
-    );
-  }
   if (field === "profileImage") {
-    return <ProfilePhoto row={row} onImage={onImage} />;
+    return <button type="button" className="rti-image-button" onClick={() => onImage(row.image || row.profile_image || profile)}><img src={row.image || row.profile_image || profile} alt={row.name} className="rounded-circle" width="38" height="38" /></button>;
   }
   if (field === "imageThumb") {
     return <button type="button" className="rti-image-button" onClick={() => onImage(row.image || row.profile_image || profile)}><img src={row.image || row.profile_image || profile} alt={row.product} className="rounded" width="44" height="34" /></button>;
@@ -4658,20 +4447,14 @@ const RejectReasonModal = ({ show, row, onHide, onConfirm }) => {
 };
 export const ModuleList = ({ slug }) => {
   const config = getConfig(slug);
-  const location = useLocation();
   const navigate = useNavigate();
-  const isLiveList = LIVE_API_SLUGS.includes(slug);
-  const isQuizPurchaser = slug === "quiz-subscription-purchasers";
-  const initialPlanId = isQuizPurchaser
-    ? new URLSearchParams(location.search).get("planId") || ""
-    : "";
-  const [moduleRows, setModuleRows] = useState(() => isLiveList ? [] : getInstantRows(slug));
+  const [moduleRows, setModuleRows] = useState(() => getInstantRows(slug));
   const [filters, setFilters] = useState({
     search: "",
     profileId: "",
     name: "",
     phone: "",
-    status: isQuizPurchaser ? "paid" : "",
+    status: "",
     userType: "",
     subject: "",
     difficulty: "",
@@ -4683,7 +4466,7 @@ export const ModuleList = ({ slug }) => {
     username: "",
        transactionId: "",
     apiUserId: "",
-    apiPlanId: initialPlanId,
+    apiPlanId: "",
     amount: "",
     orderId: "",
     title: "",
@@ -4731,26 +4514,8 @@ export const ModuleList = ({ slug }) => {
   const [approveRow, setApproveRow] = useState(null);
   const [rejectRow, setRejectRow] = useState(null);
   const [imagePreview, setImagePreview] = useState("");
+  const [isLoading, setIsLoading] = useState(() => getInstantRows(slug).length === 0 && LIVE_API_SLUGS.includes(slug));
   const [dashboardStats, setDashboardStats] = useState(null);
-  const [listResult, setListResult] = useState(null);
-  const [serverPagination, setServerPagination] = useState(null);
-  const [loadAttempt, setLoadAttempt] = useState(0);
-  const isPaymentList = PAYMENT_LIST_SLUGS.includes(slug);
-  const userIdFilter = isPaymentList || slug === "quiz-attempts" ? String(filters.apiUserId || "").trim() : "";
-  const planIdFilter = isPaymentList ? String(filters.apiPlanId || "").trim() : "";
-  const enquiryStatus = slug === "product-enquiry" ? ENQ_STATUS_VALUES[filters.status] : undefined;
-  const listRequestKey = JSON.stringify([
-    slug,
-    loadAttempt,
-    userIdFilter,
-    planIdFilter,
-    enquiryStatus,
-    isQuizPurchaser ? filters.status || "paid" : "",
-    isQuizPurchaser ? filters.search || "" : "",
-    isQuizPurchaser ? page : "",
-  ]);
-  const isLoading = isLiveList && listResult?.key !== listRequestKey;
-  const loadError = isLiveList && !isLoading ? listResult?.error : "";
   const [toast, setToast] = useState(() => {
     const message = sessionStorage.getItem("moduleToast");
     if (message) {
@@ -4760,86 +4525,144 @@ export const ModuleList = ({ slug }) => {
   });
 
   useEffect(() => {
-    if (!isQuizPurchaser) return;
-    const queryPlanId = new URLSearchParams(location.search).get("planId") || "";
-    setFilters((current) => ({
-      ...current,
-      apiPlanId: queryPlanId,
-      status: current.status || "paid",
-    }));
-    setPage(1);
-  }, [isQuizPurchaser, location.search]);
+    const cached = getInstantRows(slug);
+    if (cached.length > 0) {
+      setModuleRows(cached);
+      setIsLoading(false);
+    } else if (LIVE_API_SLUGS.includes(slug)) {
+      setIsLoading(true);
+    }
+  }, [slug]);
 
   useEffect(() => {
     const persistedToast = sessionStorage.getItem("moduleToast");
     if (persistedToast) {
       sessionStorage.removeItem("moduleToast");
-      setToast(persistedToast);
+      setToast((currentToast) => currentToast === persistedToast ? currentToast : persistedToast);
     }
   }, [slug]);
 
   useEffect(() => {
-    if (!isLiveList) {
-      setModuleRows(getInstantRows(slug));
-      return;
-    }
-
+    if (!USER_API_SLUGS.includes(slug)) return;
     let active = true;
-    setListResult(null);
-    const loadRows = async () => {
-      try {
-        let rows;
-        let stats = null;
-        if (USER_API_SLUGS.includes(slug)) {
-          ({ rows, stats } = await loadUsersFromApi(slug));
-        } else if (isPaymentList) {
-          const paymentResult = await loadPaymentModule(slug, {
-            userId: userIdFilter,
-            planId: planIdFilter,
-            status: isQuizPurchaser ? filters.status : "",
-            search: isQuizPurchaser ? filters.search : "",
-            page: isQuizPurchaser ? page : 1,
-          });
-          if (isQuizPurchaser) {
-            rows = paymentResult.rows;
-            setServerPagination(paymentResult.pagination);
-          } else {
-            rows = paymentResult;
-            setServerPagination(null);
-          }
-        } else if (slug === "quiz-attempts") {
-          rows = (await loadQuizAttemptsModule({ userId: userIdFilter })).filter((row) => row.id);
-        } else {
-          const params = ["wallets", "withdrawal"].includes(slug) ? { per_page: 100 }
-            : enquiryStatus ? { enq_status: enquiryStatus } : {};
-          const apiRows = await loadModuleFromApi(slug, params);
-          rows = mergeRowsByKey([], apiRows.filter((row) => row.id));
+    Promise.resolve().then(() => {
+      if (active && getInstantRows(slug).length === 0) setIsLoading(true);
+    });
+  loadUsersFromApi(slug)
+      .then(({ rows: apiRows, stats }) => {
+        if (!active) return;
+        const combinedRows = sortRowsNewestFirst(apiRows);
+        if (combinedRows.length) {
+          setModuleRows(combinedRows);
+          saveStoredRows(dataSlug(slug), combinedRows);
         }
-
-        if (!active) return;
-        const sorted = sortRowsNewestFirst(rows);
-        setModuleRows(sorted);
-        setDashboardStats(stats);
-        saveStoredRows(dataSlug(slug), sorted);
-        setListResult({ key: listRequestKey });
-      } catch (error) {
-        if (!active) return;
-        setModuleRows([]);
-        setDashboardStats(null);
-        setServerPagination(null);
-        setListResult({ key: listRequestKey, error: isQuizPurchaser ? purchaserLoadError(error) : listLoadError(error) });
-      }
-    };
-
-    const timer = window.setTimeout(loadRows, userIdFilter || planIdFilter ? 500 : 0);
+        if (stats) setDashboardStats(stats);
+      })
+      .catch((error) => {
+        if (active) setToast(apiMessage(error, "Unable to load data from server"));
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
     return () => {
       active = false;
-      window.clearTimeout(timer);
     };
-  }, [slug, isLiveList, isPaymentList, isQuizPurchaser, userIdFilter, planIdFilter, enquiryStatus, filters.status, filters.search, page, listRequestKey]);
+  }, [slug]);
+
+  useEffect(() => {
+    if (!MODULE_API_SLUGS.includes(slug) || PAYMENT_LIST_SLUGS.includes(slug) || slug === "quiz-attempts") return;
+    let active = true;
+    // List pages use their all-users index endpoints; pagination only.
+    const extraParams = ["wallets", "withdrawal"].includes(slug) ? { per_page: 100 }
+      : slug === "product-enquiry" && ENQ_STATUS_VALUES[filters.status] ? { enq_status: ENQ_STATUS_VALUES[filters.status] } : {};
+    Promise.resolve().then(() => {
+      if (active && getInstantRows(slug).length === 0) setIsLoading(true);
+    });
+  loadModuleFromApi(slug, extraParams)
+  .then((apiRows) => {
+    if (!active) return;
+    const validApiRows = apiRows.filter((row) => row.id); // ✅ sirf real id wale rows
+    const combinedRows = sortRowsNewestFirst(mergeRowsByKey(
+    [], // ✅ stored rows bhi filter, _local wale (newly added, pending) allow
+      validApiRows
+    ));
+  if (Array.isArray(combinedRows)) {
+      setModuleRows(combinedRows);
+      saveStoredRows(slug, combinedRows);
+    }
+  })
+      .catch((error) => {
+        if (active) setToast(apiMessage(error, "Unable to load data from server"));
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [slug, slug === "product-enquiry" ? filters.status : ""]);
+
+  // Quiz attempts: table open hote hi saare users ke attempts; User ID filter = server-side (?user_id=)
+  useEffect(() => {
+    if (slug !== "quiz-attempts") return;
+    let active = true;
+    const userId = String(filters.apiUserId || "").trim();
+    const timer = setTimeout(() => {
+      if (getInstantRows(slug).length === 0) setIsLoading(true);
+      loadQuizAttemptsModule({ userId })
+        .then((apiRows) => {
+          if (!active) return;
+          const sorted = sortRowsNewestFirst(apiRows.filter((row) => row.id));
+          setModuleRows(sorted);
+          saveStoredRows(slug, sorted);
+        })
+        .catch((error) => {
+          if (!active) return;
+          setModuleRows([]);
+          setToast(apiMessage(error, "Unable to load quiz attempts from server"));
+        })
+        .finally(() => {
+          if (active) setIsLoading(false);
+        });
+    }, userId ? 500 : 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [slug, filters.apiUserId]);
+
+  // Payment history + purchasers (server-side user_id / plan filter)
+  useEffect(() => {
+    if (!PAYMENT_LIST_SLUGS.includes(slug)) return;
+    let active = true;
+    const userId = String(filters.apiUserId || "").trim();
+    const planId = String(filters.apiPlanId || "").trim();
+    const timer = setTimeout(() => {
+      if (getInstantRows(slug).length === 0) setIsLoading(true);
+      loadPaymentModule(slug, { userId, planId })
+        .then((apiRows) => {
+          if (!active) return;
+          const sorted = sortRowsNewestFirst(apiRows);
+          setModuleRows(sorted);
+          saveStoredRows(slug, sorted);
+        })
+        .catch((error) => {
+          if (!active) return;
+          setModuleRows([]);
+          setToast(apiMessage(error, "Unable to load data from server"));
+        })
+        .finally(() => {
+          if (active) setIsLoading(false);
+        });
+    }, userId || planId ? 500 : 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [slug, filters.apiUserId, filters.apiPlanId]);
 
  const filteredRows = useMemo(() => {
-    const sourceRows = isLoading || loadError ? [] : moduleRows;
+    const sourceRows = [...moduleRows];
     return sourceRows.filter((row) => {
      // 1 week filter removed
       const haystack = Object.values(row).join(" ").toLowerCase();
@@ -4862,14 +4685,14 @@ export const ModuleList = ({ slug }) => {
       if (filters.profileId && !String(row.profileId || "").toLowerCase().includes(filters.profileId.toLowerCase())) return false;
       if (filters.name && !String(row.name || row.username || "").toLowerCase().includes(filters.name.toLowerCase())) return false;
       if (filters.phone && !String(row.phone || row.mobileNumber || "").includes(filters.phone)) return false;
-      if (filters.status && !isQuizPurchaser) {
+      if (filters.status) {
         if (PAYMENT_LIST_SLUGS.includes(slug)) {
           if (normalizePaymentStatus(row.status) !== normalizePaymentStatus(filters.status)) return false;
         } else if (row.status !== filters.status) {
           return false;
         }
       }
-      if (filters.filterStatus && !isQuizPurchaser) {
+      if (filters.filterStatus) {
         if (PAYMENT_LIST_SLUGS.includes(slug)) {
           if (normalizePaymentStatus(row.status) !== normalizePaymentStatus(filters.filterStatus)) return false;
         } else if (row.status !== filters.filterStatus) {
@@ -4885,34 +4708,20 @@ export const ModuleList = ({ slug }) => {
       if (directFilters.some((field) => filters[field] && !String(row[field] || "").toLowerCase().includes(filters[field].toLowerCase()))) return false;
       return true;
     });
- }, [cardFilter, moduleRows, filters, slug, isLoading, loadError]);
+ }, [cardFilter, moduleRows, filters, slug]);
 
-  const serverTotalPages = Number(
-    serverPagination?.last_page ??
-    serverPagination?.lastPage ??
-    serverPagination?.total_pages ??
-    serverPagination?.totalPages ??
-    0
-  );
-  const totalPages = isQuizPurchaser && serverTotalPages > 0
-    ? serverTotalPages
-    : Math.max(1, Math.ceil(filteredRows.length / (isQuizPurchaser ? 20 : 10)));
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / 10));
   const pageWindowSize = 5;
   const clampedPage = Math.min(Math.max(page, 1), totalPages);
   const windowStart = Math.max(1, Math.min(clampedPage, totalPages - pageWindowSize + 1));
   const paginationPages = Array.from({ length: Math.min(pageWindowSize, totalPages - windowStart + 1) }, (_, index) => windowStart + index);
-  const rows = isQuizPurchaser
-    ? filteredRows
-    : filteredRows.slice((clampedPage - 1) * 10, clampedPage * 10);
+  const rows = filteredRows.slice((clampedPage - 1) * 10, clampedPage * 10);
   const onFilterChange = (name, value) => {
     setFilters((current) => ({ ...current, [name]: value }));
     setPage(1);
   };
   const resetFilters = () => {
-    setFilters((current) => ({
-      ...Object.fromEntries(Object.keys(current).map((key) => [key, ""])),
-      ...(isQuizPurchaser ? { status: "paid" } : {}),
-    }));
+    setFilters((current) => Object.fromEntries(Object.keys(current).map((key) => [key, ""])));
     setPage(1);
   };
   // const openRowView = (row) => {
@@ -4942,7 +4751,6 @@ export const ModuleList = ({ slug }) => {
   const liveStats = useMemo(() => {
     if (slug !== "dashboard" || !config.stats) return config.stats;
     return config.stats.map(([label, , icon, color, key]) => {
-      if (isLoading || loadError) return [label, "—", icon, color, key];
       const apiCount = dashboardStats?.[key];
       const count = apiCount !== null && apiCount !== undefined
         ? apiCount
@@ -4961,7 +4769,7 @@ export const ModuleList = ({ slug }) => {
                 : 0;
       return [label, String(count), icon, color, key];
     });
-  }, [config.stats, dashboardStats, moduleRows, slug, isLoading, loadError]);
+  }, [config.stats, dashboardStats, moduleRows, slug]);
 
   return (
     <div className="row">
@@ -4985,14 +4793,8 @@ export const ModuleList = ({ slug }) => {
             </div>
           </div>
           <div className="card-body">
-            {loadError && (
-              <div className="alert alert-danger d-flex align-items-center justify-content-between gap-2" role="alert">
-                <span>{loadError}</span>
-                <button type="button" className="btn btn-outline-danger btn-sm" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Retry</button>
-              </div>
-            )}
             <div className="table-responsive rti-desktop-table">
-              <table className="table table-responsive-md" aria-busy={isLoading}>
+              <table className="table table-responsive-md">
                 <thead>
                   <tr>
                     {config.columns.map(([, label]) => (
@@ -5004,13 +4806,13 @@ export const ModuleList = ({ slug }) => {
                 <tbody>
                   {isLoading && (
                     <tr>
-                      <td colSpan={config.columns.length + 1} className="text-center py-4" role="status">
-                        <span className="spinner-border spinner-border-sm me-2" aria-hidden="true" />
+                      <td colSpan={config.columns.length + 1} className="text-center py-4">
+                        <span className="spinner-border spinner-border-sm me-2" />
                         Loading...
                       </td>
                     </tr>
                   )}
-                  {!isLoading && !loadError && !rows.length && (
+                  {!isLoading && !rows.length && (
                     <tr>
                       <td colSpan={config.columns.length + 1} className="text-center py-4">No records found</td>
                     </tr>
@@ -5066,29 +4868,21 @@ export const ModuleList = ({ slug }) => {
                 </div>
               )}
               {isLoading && (
-                <div className="text-center py-4" role="status">
-                  <span className="spinner-border spinner-border-sm me-2" aria-hidden="true" />
+                <div className="text-center py-4">
+                  <span className="spinner-border spinner-border-sm me-2" />
                   Loading...
                 </div>
               )}
-              {!isLoading && !loadError && !rows.length && <div className="text-center py-4">No records found</div>}
+              {!isLoading && !rows.length && <div className="text-center py-4">No records found</div>}
               {!isLoading && rows.map((row, rowIndex) => (
                 <div className="card border mb-2 rti-clickable-row" key={`mobile-${slug}-${row.sr || row.id || rowIndex}-${rowIndex}`} onClick={() => openRowView(row)}>
                   <div className="card-body">
                     <div className="d-flex justify-content-between gap-2">
-                      <div className="d-flex align-items-center gap-2">
-                        {USER_API_SLUGS.includes(slug) && <ProfilePhoto row={row} onImage={setImagePreview} />}
-                        <strong>{mobilePrimaryText(row)}</strong>
-                      </div>
+                      <strong>{mobilePrimaryText(row)}</strong>
                       {row.status && (PAYMENT_LIST_SLUGS.includes(slug) ? paymentStatusBadge(row.status) : ["wallets", "withdrawal"].includes(slug) ? requestStatusBadge(row.status) : slug === "quiz-attempts" ? CellValue({ field: "attemptStatus", row }) : statusBadge(row.status))}
                     </div>
                     <p className="mb-1">{mobileSecondaryText(row) || row.id || "-"}</p>
                     <p className="mb-3">{mobileMetaText(row) || "-"}</p>
-                    {slug === "news" && row.mediaFileUrl && (
-                      <div className="mb-3">
-                        <CellValue field="mediaFile" row={row} slug={slug} onImage={setImagePreview} />
-                      </div>
-                    )}
                   <ActionButtons slug={slug} actions={config.actions} row={row} onDelete={setDeleteRow} onStatus={setStatusRow} onApprove={setApproveRow} onReject={setRejectRow} />
                   </div>
                 </div>
@@ -5215,7 +5009,7 @@ export const ModuleList = ({ slug }) => {
             setToast(`${pickRecordTitle(rowToUpdate)} status updated successfully`);
           } catch (error) {
             setStatusRow(null);
-            notify.error(apiMessage(error, "Status update failed. Please check server response."));
+            setToast(apiMessage(error, "Status update failed. Please check server response."));
           }
         }}
       />
@@ -5326,24 +5120,19 @@ const DetailGrid = ({ fields, row, onStatus, slug }) => (
                 ? <img src={row.pendingProfileImage} alt="Pending profile" className="rti-detail-image" />
                 : "-"
             ) : field === "productImage" ? (
-              <span className="d-flex flex-wrap gap-2">
-                {(Array.isArray(row.productImages) && row.productImages.length ? row.productImages : [row.productImage || row.image || profile]).map((src, i) => (
-                  <img key={`${src}-${i}`} src={src} alt={row.productName || "Product"} className="rti-detail-image" onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = profile; }} />
-                ))}
-              </span>
+              <img src={row.productImage || row.image || profile} alt={row.productName || "Product"} className="rti-detail-image" />
             ) : field === "profile_image" ? (
-              <ProfilePhoto row={row} size={76} />
+              row.image || row.profile_image ? (
+                <img src={row.image || row.profile_image || profile} alt={row.name || row.username || "Profile"} className="rti-detail-image" />
+              ) : (
+                row[field] || "-"
+              )
             ) : field === "bio" || (field === "description" && row.bio) ? (
               <span><strong>Bio:-</strong> {row.bio || row[field] || "-"}</span>
             ) : (
               row[field] || "-"
             )}
           </strong>
-          {(slug === "news" || slug === "ads-management") && field === "mediaFile" && row.mediaFileUrl && (
-            <div className="d-flex flex-wrap gap-2 mt-2">
-              <NewsMediaPreview row={row} />
-            </div>
-          )}
         </div>
       </div>
     ))}
@@ -5407,7 +5196,11 @@ const ProfileDetailLayout = ({ row, config, onImage, onStatus }) => {
     <div className="card rti-profile-details-card">
       <div className="card-header d-flex align-items-center justify-content-between flex-wrap gap-3">
         <div className="d-flex align-items-center gap-3">
-          <ProfilePhoto row={row} name={displayName} size={76} onImage={onImage} />
+          <div>
+            <button type="button" className="rti-image-button" onClick={() => onImage(row.image || row.profile_image || profile)}>
+              <img src={row.image || row.profile_image || profile} alt={displayName} className="rounded-circle rti-profile-detail-avatar" />
+            </button>
+          </div>
           <div>
             <h4 className="card-title mb-1">{displayName}</h4>
             <p className="mb-0 text-muted">{row.profileId || row.userId}</p>
@@ -5691,7 +5484,7 @@ export const ModuleView = ({ slug }) => {
   const [toast, setToast] = useState("");
   const [walletTxnDelete, setWalletTxnDelete] = useState(null); // wallet transaction jise delete karna hai
 useEffect(() => {
- if (slug === "question-bank") return;
+ if (slug === "quiz-subscription-by-user" || slug === "question-bank") return;
   let active = true;
 
  const loadDetail = async () => {
@@ -5715,12 +5508,6 @@ useEffect(() => {
         Object.entries(apiRow || {}).forEach(([key, value]) => {
           if (value !== undefined && value !== null && value !== "") mergedRow[key] = value;
         });
-        if (Object.hasOwn(apiRow, "profile_image") || Object.hasOwn(apiRow, "profile_image_url")) {
-          mergedRow.profile_image = apiRow.profile_image || "";
-          mergedRow.profile_image_url = apiRow.profile_image_url || "";
-          mergedRow.profileImageUrl = apiRow.profileImageUrl || "";
-          mergedRow.image = apiRow.image || "";
-        }
 
         // ✅ Attach role_subscriptions / subscription_plans returned at root of response or under user
         const roleSubs =
@@ -5993,7 +5780,7 @@ useEffect(() => {
             setToast(`${pickRecordTitle(row)} status updated successfully`);
           } catch (error) {
             setConfirmStatus(false);
-            notify.error(apiMessage(error, "Status update failed. Please check server response."));
+            setToast(apiMessage(error, "Status update failed. Please check server response."));
           }
         }}
       />
@@ -6206,7 +5993,7 @@ const makeRecordFromForm = async (slug, config, form, existing = {}) => {
     quiz_count: data["quiz-count"] || existing.quiz_count || "",
     hideAds: data["hide-ads"] || existing.hideAds || "No",
     hide_ads: toBoolFlag(data["hide-ads"] ?? existing.hide_ads ?? existing.hideAds),
-    offerPrice: slug === "subscription-plan" ? data["offer-price"] ?? "" : data["offer-price"] || data.offer_price || existing.offerPrice || existing.offer_price || "",
+    offerPrice: data["offer-price"] || data.offer_price || existing.offerPrice || existing.offer_price || "",
     offer_price: data["offer-price"] || data.offer_price || existing.offer_price || existing.offerPrice || "",
     message: data.message || "",
     sentBy: data["sent-by"] || existing.sentBy || "",
@@ -6293,14 +6080,9 @@ const validateModuleForm = (slug, form) => {
   return true;
 };
 
-const ImageUpload = ({ title = "Profile Image Upload", row }) => {
-  const [preview, setPreview] = useState("");
-
-  useEffect(() => {
-    return () => {
-      if (preview) URL.revokeObjectURL(preview);
-    };
-  }, [preview]);
+const ImageUpload = ({ title = "Profile Image Upload", value = "" }) => {
+  const [file, setFile] = useState();
+  const preview = file ? URL.createObjectURL(file) : value || profile;
 
   return (
     <div className="form-group mb-3 row">
@@ -6309,15 +6091,10 @@ const ImageUpload = ({ title = "Profile Image Upload", row }) => {
         <div className="avatar-upload d-flex align-items-center">
           <div className="position-relative">
             <div className="avatar-preview">
-              {preview
-                ? <img src={preview} alt="Selected profile photo" className="rounded-circle rti-profile-photo" width={76} height={76} />
-                : <ProfilePhoto row={row} size={76} />}
+              <div id="imagePreview" style={{ backgroundImage: `url(${preview})` }} />
             </div>
             <div className="change-btn d-flex align-items-center flex-wrap">
-              <input type="file" name="image" accept="image/*" onChange={(event) => {
-                const file = event.target.files?.[0];
-                setPreview(file ? URL.createObjectURL(file) : "");
-              }} id="imageUpload" className="form-control d-none" />
+              <input type="file" name="image" accept="image/*" onChange={(event) => setFile(event.target.files?.[0])} id="imageUpload" className="form-control d-none" />
               <label htmlFor="imageUpload" className="btn btn-light ms-0">Select Image</label>
             </div>
           </div>
@@ -6327,29 +6104,7 @@ const ImageUpload = ({ title = "Profile Image Upload", row }) => {
   );
 };
 
-const NewsMediaPreview = ({ row, compact = false, onImage }) => {
-  const url = row.mediaFileUrl;
-  const mediaType = Number(row.media_type);
-
-  if (url && (mediaType === 2 || /\.(mp4|webm|ogg|mov|avi)(?:[?#]|$)/i.test(url))) {
-    return <video src={url} controls playsInline preload={compact ? "none" : "metadata"} className="rounded" style={{ width: compact ? 160 : "100%", maxHeight: compact ? 90 : 240 }} />;
-  }
-
-  const images = Array.isArray(row.images) ? row.images.filter(Boolean) : [];
-  if (!images.length && url && (mediaType === 1 || /\.(jpe?g|png|gif|webp|avif|bmp)(?:[?#]|$)/i.test(url))) {
-    images.push(url);
-  }
-
-  if (!images.length) return compact ? (url ? <a href={url} target="_blank" rel="noreferrer">Open media</a> : "—") : null;
-  return [...new Set(compact ? images.slice(0, 1) : images)].map((imageUrl, index) => {
-    const image = <img src={imageUrl} loading="lazy" alt={`Uploaded news image ${index + 1}`} className="img-fluid rounded" style={{ width: compact ? 96 : undefined, maxHeight: compact ? 64 : 240, objectFit: "contain" }} />;
-    return compact
-      ? <button key={imageUrl} type="button" className="rti-image-button" onClick={() => onImage(imageUrl)}>{image}</button>
-      : <React.Fragment key={imageUrl}>{image}</React.Fragment>;
-  });
-};
-
-const FileUpload = ({ label, accept = ".pdf,image/*,video/*", required = true, currentName = "", currentUrl = "", preview }) => (
+const FileUpload = ({ label, accept = ".pdf,image/*,video/*", required = true, currentName = "", currentUrl = "" }) => (
   <>
     <Field label={label} name={label.toLowerCase().replaceAll(" ", "-")} type="file" accept={accept} required={required && !currentName} />
     {currentName && (
@@ -6359,7 +6114,6 @@ const FileUpload = ({ label, accept = ".pdf,image/*,video/*", required = true, c
             <i className="fa fa-paperclip me-1" />
             {currentName}
           </a>
-          {preview && <div className="d-flex flex-wrap gap-2 mt-2">{preview}</div>}
         </div>
       </div>
     )}
@@ -6754,7 +6508,7 @@ useEffect(() => {
           : ["ecommerce-subscription", "ads-subscription"].includes(slug) ? "Create Plan"
             : slug === "quiz" ? "Submit All Questions"
               : `Create ${config.title}`
-      : slug === "subscription-plan" ? "Update Subscription" : `Update ${config.title}`;
+      : slug === "subscription-plan" ? "Create Subscription" : `Update ${config.title}`;
 
   const nextRecordId = useMemo(() => {
     if (mode !== "Add") return "";
@@ -6890,24 +6644,8 @@ useEffect(() => {
     if (type === "select") return <Field key={name} label={label} name={name} as="select" options={options} value={fieldValue(name)} />;
     if (type === "select-multiple") return <Field key={name} label={label} name={name} as="select" options={options} multiple value={fieldValue(name)} />;
     if (type === "textarea") return <Field key={name} label={label} name={name} as="textarea" value={fieldValue(name)} />;
-    if (type === "file") {
-      const currentUrl = name === "media-file" ? currentRow.mediaFileUrl : name === "pdf-files" ? currentRow.pdfFilesUrl : "";
-      const showNewsMedia = slug === "news" && mode === "Update" && name === "media-file" && Boolean(currentUrl);
-
-      return (
-        <FileUpload
-          key={name}
-          label={label}
-          accept={slug === "news" && name === "media-file" ? ".jpg,.jpeg,.png,.mp4,.mov,.avi,.pdf" : undefined}
-          currentName={fieldValue(name) || (showNewsMedia ? "Open uploaded media" : "")}
-          currentUrl={currentUrl}
-          preview={showNewsMedia ? <NewsMediaPreview row={currentRow} /> : null}
-        />
-      );
-    }
-   const optionalPlanField = slug === "subscription-plan" && ["offer-price", "description"].includes(name);
-   const value = fieldValue(name);
-   return <Field key={name} label={label} name={name} type={type || "text"} value={slug === "subscription-plan" && type === "number" ? String(value) : value} required={name === "password" ? mode !== "Update" : name !== "village" && !optionalPlanField} placeholder={name === "days" ? "Enter days" : undefined}/>;
+    if (type === "file") return <FileUpload key={name} label={label} currentName={fieldValue(name)} currentUrl={name === "media-file" ? currentRow.mediaFileUrl : name === "pdf-files" ? currentRow.pdfFilesUrl : ""} />;
+   return <Field key={name} label={label} name={name} type={type || "text"} value={fieldValue(name)} required={name === "password" ? mode !== "Update" : name === "village" ? false : true}  placeholder={name === "days" ? "Enter days" : undefined}/>;
   };
 
   return (
@@ -6990,7 +6728,7 @@ if (slug === "user-profile") {
             <div className="row">
               <div className="col-xl-6">
                 {allFields.slice(0, Math.ceil(allFields.length / 2)).map(renderField)}
-                {config.form === "user" && <ImageUpload row={currentRow} />}
+                {config.form === "user" && <ImageUpload title="Profile Image Upload" value={currentRow.image || currentRow.profile_image} />}
               </div>
               <div className="col-xl-6">
                 {allFields.slice(Math.ceil(allFields.length / 2)).map(renderField)}
