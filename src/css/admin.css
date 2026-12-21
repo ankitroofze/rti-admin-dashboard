@@ -1067,6 +1067,14 @@ a {
   padding-top: 2.75rem;
 }
 
+/* Keep the desktop login illustration panel flush with the viewport's top and bottom edges. */
+@media (min-width: 992px) {
+  .authincation .login-aside {
+    align-self: stretch;
+    min-height: 100vh;
+  }
+}
+
 .authincation .login-aside .pt-lg-40,
 .authincation .login-aside .pt-15 {
   padding-top: 1.25rem !important;
