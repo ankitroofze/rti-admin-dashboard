@@ -110,10 +110,6 @@ const MenuList = [
         title: "Advertisement Management",
         to: "/admin/ads-management",
       },
-      {
-        title: "Advertisement View Tracking",
-        to: "/admin/ads-view-tracking",
-      },
     ],
   },
   {

@@ -122,10 +122,6 @@ import AdsManagementUpdate from "../pages/ads-management/ads-management-update";
 import AdsManagementStatus from "../pages/ads-management/ads-management-status";
 
 
-import AdsViewTracking from "../pages/ads-view-tracking/ads-view-tracking";
-import AdsViewTrackingView from "../pages/ads-view-tracking/ads-view-tracking-view";
-import AdsViewTrackingDeleted from "../pages/ads-view-tracking/ads-view-tracking-deleted";
-
 import PaymentHistory from "../pages/payment-history/payment-history";
 import PaymentHistoryView from "../pages/payment-history/payment-history-view";
 import SubscriptionPurchasers from "../pages/subscription-purchasers/subscription-purchasers";
@@ -158,7 +154,6 @@ const moduleRoutes = [
   { slug: "product-enquiry", List: ProductEnquiry, View: ProductEnquiryView, Deleted: ProductEnquiryDeleted },
   { slug: "ads-subscription", List: AdsSubscription, View: AdsSubscriptionView, Add: AdsSubscriptionAdd, Update: AdsSubscriptionUpdate, Deleted: AdsSubscriptionDeleted, Status: AdsSubscriptionStatus },
  { slug: "ads-management", List: AdsManagement, View: AdsManagementView, Add: AdsManagementAdd, Update: AdsManagementUpdate, Deleted: AdsManagementDeleted, Status: AdsManagementStatus },
-  { slug: "ads-view-tracking", List: AdsViewTracking, View: AdsViewTrackingView, Deleted: AdsViewTrackingDeleted },
   { slug: "profile-update-requests", List: ProfileUpdateRequests, View: ProfileUpdateRequestsView },
   { slug: "user-follows", List: UserFollows, View: UserFollowsView },
   { slug: "user-blocks", List: UserBlocks, View: UserBlocksView },

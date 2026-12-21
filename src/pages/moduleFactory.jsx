@@ -844,22 +844,6 @@ details: ["title", "role", "levelLabel", "price", "offerPrice", "credits", "days
 },
 
 
-  "ads-view-tracking": {
-    title: "Ads View Tracking",
-    add: false,
-    filters: ["search"],
-    rows: [], // dummy data removed — dynamic API data expected
-    columns: [
-      ["sr", "Sr.No"],
-      ["viewerName", "Viewer Name"],
-      ["adName", "Ad Name"],
-      ["adOwner", "Ad Owner"],
-      ["viewDate", "View Date"],
-      ["device", "Device"],
-    ],
-    actions: ["view", "delete"],
-    details: ["viewerName", "adName", "adOwner", "viewDate", "device", "viewerProfile", "adDetails", "viewCount", "ipDeviceDetails"],
-  },
   "reports-product-enquiry": {
     title: "Product Enquiry Reports",
     add: false,
@@ -1418,7 +1402,7 @@ const MODULE_API_SLUGS = [
   "subscription-plan", "ecom-buy", "ecom-sell", "product-enquiry", "ads-management",
   "reports-product-enquiry", "reports-user-wise", "reports-subscription", "reports-ads-view",
   "advertisement", "wallets", "withdrawal", "offices-addresses",
-  "news-notification", "contact-us", "ads-view-tracking",
+  "news-notification", "contact-us",
   "quiz-subscription-create", "quiz-subscription-by-user", "quiz-attempts",
   "question-bank",
   "network",                    // ✅ FIX: pehle missing tha, isliye fetch effect chalta hi nahi tha
@@ -1648,10 +1632,6 @@ withdrawal: { index: API.WITHDRAWAL_INDEX, show: API.WITHDRAWAL_SHOW, delete: AP
   singular: "notification", collection: "notifications",
 },
 "contact-us": { index: API.CONTACT_INDEX, delete: API.CONTACT_DELETE, singular: "contact", collection: "contacts" },
-"ads-view-tracking": {
-  index: API.ADS_VIEW_TRACKING_INDEX, delete: API.ADS_VIEW_TRACKING_DELETE,
-  singular: "ads_view", collection: "ads_views",
-},
 "user-follows": {
   index: API.USER_FOLLOWS_INDEX, delete: API.USER_FOLLOWS_DELETE,
   singular: "user_follow", collection: "user_follows",

@@ -198,10 +198,6 @@ NOTIFICATION_DELETE: (id) => `/notifications/${id}`,
 CONTACT_INDEX: '/contacts',
 CONTACT_DELETE: (id) => `/contacts/${id}`,
 
-// Ads View Tracking
-ADS_VIEW_TRACKING_INDEX: '/ads-view-tracking',
-ADS_VIEW_TRACKING_DELETE: (id) => `/ads-view-tracking/${id}`,
-
 // User Follows (Admin RTI)
 USER_FOLLOWS_INDEX: '/user-follows',
 USER_FOLLOWS_DELETE: (id) => `/user-follows/${id}`,
