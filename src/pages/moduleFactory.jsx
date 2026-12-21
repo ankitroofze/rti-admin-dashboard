@@ -1847,12 +1847,42 @@ const normalizeStatusValue = (value) => {
   if (["active", "approved", "paid", "true", "1"].includes(normalized)) return 1;
   return 0;
 };
-const STORAGE_BASE = "https://189.72.144.238/storage/";
+const API_ORIGIN = (() => {
+  const raw = String(import.meta.env.VITE_API_BASE_URL || "https://189.72.144.238/api");
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return "https://189.72.144.238";
+  }
+})();
+const STORAGE_BASE = `${API_ORIGIN}/storage/`;
 const absoluteStorageUrl = (path) => {
   const value = String(path || "").trim();
   if (!value) return "";
-  if (/^(https?:|data:|blob:|\/)/i.test(value)) return value;
-  return STORAGE_BASE + value.replace(/^\/+/, "");
+  if (/^(data:|blob:)/i.test(value)) return value;
+  if (/^https?:/i.test(value)) {
+    try {
+      const assetUrl = new URL(value);
+      const apiUrl = new URL(API_ORIGIN);
+      const isStorageAsset = /^\/(?:public\/)?(?:storage|uploads)\//i.test(assetUrl.pathname);
+      const hasInvalidHost = ["localhost", "127.0.0.1", "0.0.0.0"].includes(assetUrl.hostname);
+      const hasMixedProtocol = assetUrl.protocol !== apiUrl.protocol;
+      // Laravel responses can contain a local/HTTP APP_URL. Serve storage files
+      // through the configured API host so production browsers can load them.
+      if (isStorageAsset && (hasInvalidHost || hasMixedProtocol)) {
+        return `${API_ORIGIN}${assetUrl.pathname}${assetUrl.search}`;
+      }
+    } catch {
+      // Preserve the original value below if it cannot be parsed as a URL.
+    }
+    return value;
+  }
+  if (value.startsWith("//")) return `${typeof window !== "undefined" ? window.location.protocol : "https:"}${value}`;
+
+  const normalizedPath = value.replace(/^\/+/, "").replace(/^public\//i, "");
+  if (/^(storage|uploads)\//i.test(normalizedPath)) return `${API_ORIGIN}/${normalizedPath}`;
+  if (value.startsWith("/")) return `${API_ORIGIN}/${normalizedPath}`;
+  return STORAGE_BASE + normalizedPath;
 };
 const resolveLocationValue = (value, key) => {
   if (value && typeof value === "object") {
@@ -1875,7 +1905,14 @@ const isStaticDummyRow = (row = {}) => {
 };
 
 const normalizeUserRow = (row = {}, index = 0) => {
- const image = absoluteStorageUrl(row.profile_image_url || row.profileImageUrl) || absoluteStorageUrl(row.image) || absoluteStorageUrl(row.profile_image || row.profileImage || row.avatar || row.photo) || profile;
+  const nestedUser = row.user || row.profile || {};
+  const image = absoluteStorageUrl(
+    row.profile_image_url || row.profileImageUrl || row.profile_picture_url || row.profilePictureUrl ||
+    row.image_url || row.imageUrl || nestedUser.profile_image_url || nestedUser.profileImageUrl || nestedUser.image_url
+  ) || absoluteStorageUrl(
+    row.image || row.profile_image || row.profileImage || row.profile_picture || row.profilePicture || row.avatar || row.photo ||
+    nestedUser.image || nestedUser.profile_image || nestedUser.profileImage || nestedUser.profile_picture || nestedUser.avatar || nestedUser.photo
+  ) || profile;
   const rawName = row.name || row.full_name || row.fullName || row.username || row.title || "User";
   // const firstname = row.firstname || row.first_name || row.firstName || rawName;
   // const lastname = row.lastname || row.last_name || row.lastName || "";
@@ -1925,7 +1962,15 @@ const lastname = row.lastname || row.last_name || row.lastName || (rawName.split
         row.role_subscription_plans,
         row.subscriptions,
         row.user_subscriptions,
+        row.user_subscription,
+        row.subscription,
+        row.active_subscription,
+        row.activeSubscription,
         row.plans,
+        nestedUser.role_subscriptions,
+        nestedUser.subscription_plans,
+        nestedUser.subscriptions,
+        nestedUser.user_subscriptions,
       ];
       const mergedList = [];
       const seenIds = new Set();
@@ -1947,6 +1992,14 @@ const lastname = row.lastname || row.last_name || row.lastName || (rawName.split
           row.role_subscription ||
           row.subscription_plan ||
           row.subscriptionPlan ||
+          row.user_subscription ||
+          row.subscription ||
+          row.active_subscription ||
+          row.activeSubscription ||
+          nestedUser.role_subscription ||
+          nestedUser.subscription_plan ||
+          nestedUser.subscriptionPlan ||
+          nestedUser.subscription ||
           (row.subscription_plans && typeof row.subscription_plans === "object" && !Array.isArray(row.subscription_plans) ? row.subscription_plans : null) ||
           (row.role_subscriptions && typeof row.role_subscriptions === "object" && !Array.isArray(row.role_subscriptions) ? row.role_subscriptions : null);
         if (singleObj && Object.keys(singleObj).length > 0) {
@@ -1955,20 +2008,25 @@ const lastname = row.lastname || row.last_name || row.lastName || (rawName.split
       }
 
       const parsedSubPlans = planArray.map((p, idx) => {
-        const pivot = p.pivot || {};
+        const relatedPlan = p.subscription_plan || p.subscriptionPlan || p.plan || p.role_subscription_plan || p.roleSubscriptionPlan || {};
+        const pivot = p.pivot || relatedPlan.pivot || {};
         const planName =
           p.plan_name ||
           p.planName ||
           p.title ||
           p.name ||
+          relatedPlan.plan_name ||
+          relatedPlan.planName ||
+          relatedPlan.title ||
+          relatedPlan.name ||
           p.role_name ||
           p.role ||
           pivot.plan_name ||
           pivot.title ||
           `Plan #${p.id || idx + 1}`;
-        const planId = p.plan_id ?? p.planId ?? pivot.plan_id ?? "";
-        const planType = p.plan_type || p.planType || pivot.plan_type || "role";
-        const roleIdRaw = p.role_id ?? p.roleId ?? pivot.role_id ?? "";
+        const planId = p.plan_id ?? p.planId ?? relatedPlan.id ?? relatedPlan.plan_id ?? pivot.plan_id ?? "";
+        const planType = p.plan_type || p.planType || relatedPlan.plan_type || relatedPlan.planType || pivot.plan_type || "role";
+        const roleIdRaw = p.role_id ?? p.roleId ?? relatedPlan.role_id ?? relatedPlan.roleId ?? pivot.role_id ?? "";
         const roleLabel =
           p.role ||
           p.role_name ||
@@ -1977,10 +2035,10 @@ const lastname = row.lastname || row.last_name || row.lastName || (rawName.split
           (roleIdRaw !== "" && roleIdRaw !== undefined && roleIdRaw !== null
             ? (String(roleIdRaw) === "0" ? OPEN_ROLE_LABEL : (roleLabelById[Number(roleIdRaw)] || `Role #${roleIdRaw}`))
             : "");
-        const price = p.price ?? p.amount ?? p.cost ?? pivot.price ?? pivot.amount ?? "";
-        const offerPrice = p.offer_price ?? p.offerPrice ?? "";
-        const days = p.days ?? p.validity ?? pivot.days ?? "";
-        const credits = p.credits ?? pivot.credits ?? "";
+        const price = p.price ?? p.amount ?? p.cost ?? relatedPlan.price ?? relatedPlan.amount ?? pivot.price ?? pivot.amount ?? "";
+        const offerPrice = p.offer_price ?? p.offerPrice ?? relatedPlan.offer_price ?? relatedPlan.offerPrice ?? "";
+        const days = p.days ?? p.validity ?? relatedPlan.days ?? relatedPlan.validity ?? pivot.days ?? "";
+        const credits = p.credits ?? relatedPlan.credits ?? pivot.credits ?? "";
         const rawStatus = p.status ?? pivot.status ?? p.is_active ?? "active";
         const status = normalizeStatus(rawStatus);
         const paymentStatusRaw = p.payment_status ?? p.paymentStatus ?? pivot.payment_status;
@@ -2024,6 +2082,10 @@ const lastname = row.lastname || row.last_name || row.lastName || (rawName.split
       const fallbackPlanName =
         row.planName ||
         row.plan_name ||
+        row.subscription?.plan_name ||
+        row.subscription?.plan?.title ||
+        row.user_subscription?.plan_name ||
+        row.user_subscription?.plan?.title ||
         row.subscription_plan?.plan_name ||
         row.subscription_plan?.title ||
         row.role_subscription?.plan_name ||
@@ -2090,6 +2152,29 @@ const lastname = row.lastname || row.last_name || row.lastName || (rawName.split
     })(),
     bio: row.bio || row.description || "",
   };
+};
+
+const hasUserSubscription = (row = {}) =>
+  Boolean(row.planName) || [row.role_subscriptions, row.subscription_plans, row.subscriptions]
+    .some((plans) => Array.isArray(plans) && plans.length > 0);
+
+const preserveUserSubscriptions = (freshRows = [], previousRows = []) => {
+  const previousById = new Map(previousRows.map((row) => [String(row.id || row.userId || row.profileId || ""), row]));
+  return freshRows.map((row) => {
+    if (hasUserSubscription(row)) return row;
+    const previous = previousById.get(String(row.id || row.userId || row.profileId || ""));
+    if (!previous || !hasUserSubscription(previous)) return row;
+    return {
+      ...row,
+      planName: previous.planName,
+      subscription_plans: previous.subscription_plans,
+      role_subscriptions: previous.role_subscriptions,
+      subscriptions: previous.subscriptions,
+      subscription_plan: previous.subscription_plan,
+      subscriptionDate: previous.subscriptionDate,
+      subscriptionStatus: previous.subscriptionStatus,
+    };
+  });
 };
 const normalizeQuizQuestions = (row = {}) => {
   const questions = row.questions || row.quiz_questions || row.quizQuestions || row.question_list || [];
@@ -2785,7 +2870,7 @@ const loadUsersFromApi = async (slug) => {
     const plansByUserId = {};
     if (rootPlans.length > 0) {
       rootPlans.forEach((plan) => {
-        const uId = String(plan.user_id ?? plan.userId ?? plan.pivot?.user_id ?? "");
+        const uId = String(plan.user_id ?? plan.userId ?? plan.user?.id ?? plan.profile?.id ?? plan.pivot?.user_id ?? "");
         if (uId) {
           if (!plansByUserId[uId]) plansByUserId[uId] = [];
           plansByUserId[uId].push(plan);
@@ -2811,7 +2896,45 @@ const loadUsersFromApi = async (slug) => {
     return { rows, stats: dashboardStatsFromPayload(payload) };
   }
   const response = await apiClient.get(API.USERS, { headers: apiHeaders(), timeout: 12000 });
-  return { rows: extractRows(response.data).map(normalizeUserRow), stats: null };
+  const rawUsers = extractRows(response.data);
+
+  // The user-list API does not always include purchase relations. Enrich it with
+  // dashboard subscriptions so the Subscription Plan column shows the plan bought by each user.
+  try {
+    const dashboardResponse = await apiClient.get(API.DASHBOARD, { headers: apiHeaders(), timeout: 12000 });
+    const dashboardPayload = dashboardResponse.data;
+    const rootPlans = [
+      dashboardPayload?.subscription_plans,
+      dashboardPayload?.data?.subscription_plans,
+      dashboardPayload?.role_subscriptions,
+      dashboardPayload?.data?.role_subscriptions,
+      dashboardPayload?.role_subscription_plans,
+      dashboardPayload?.data?.role_subscription_plans,
+      dashboardPayload?.subscriptions,
+      dashboardPayload?.data?.subscriptions,
+      dashboardPayload?.user_subscriptions,
+      dashboardPayload?.data?.user_subscriptions,
+    ].find((plans) => Array.isArray(plans) && plans.length > 0) || [];
+    const plansByUserId = rootPlans.reduce((map, plan) => {
+      const userId = String(plan.user_id ?? plan.userId ?? plan.user?.id ?? plan.profile?.id ?? plan.pivot?.user_id ?? "");
+      if (userId) (map[userId] ||= []).push(plan);
+      return map;
+    }, {});
+
+    return {
+      rows: rawUsers.map((user, index) => {
+        const userId = String(user.id ?? user.user_id ?? user.userId ?? "");
+        const purchasedPlans = plansByUserId[userId];
+        return normalizeUserRow(purchasedPlans?.length
+          ? { ...user, subscription_plans: user.subscription_plans || purchasedPlans, role_subscriptions: user.role_subscriptions || purchasedPlans }
+          : user, index);
+      }),
+      stats: null,
+    };
+  } catch {
+    // User profiles remain usable when the optional dashboard enrichment is unavailable.
+    return { rows: rawUsers.map(normalizeUserRow), stats: null };
+  }
 };
 
 const saveUserToApi = async (record, mode, currentRow = {}, form = null) => {
@@ -4531,7 +4654,8 @@ export const ModuleList = ({ slug }) => {
   loadUsersFromApi(slug)
       .then(({ rows: apiRows, stats }) => {
         if (!active) return;
-        const combinedRows = sortRowsNewestFirst(apiRows);
+        const cachedUserRows = getInstantRows(dataSlug(slug));
+        const combinedRows = sortRowsNewestFirst(preserveUserSubscriptions(apiRows, cachedUserRows));
         if (combinedRows.length) {
           setModuleRows(combinedRows);
           saveStoredRows(dataSlug(slug), combinedRows);

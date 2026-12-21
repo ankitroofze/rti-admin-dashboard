@@ -1820,6 +1820,13 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
   min-height: 96px;
 }
 
+.rti-profile-detail-avatar {
+  display: block;
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+}
+
 @media (max-width: 1200px) {
   .rti-dashboard-cards {
     grid-template-columns: repeat(3, minmax(0, 1fr));
